@@ -144,14 +144,38 @@ try {
 	await until("the composer", () => page(() => location.pathname === "/chat/new" && !!document.querySelector('[data-testid="composer"] [data-file-path-input]') && !document.querySelector('[data-testid^="setup-cta"]')));
 	await delay(1000);
 
-	// Type with the phone's own keyboard input, not by script.
-	await page(() => document.querySelector('[data-testid="composer"] [data-file-path-input]').focus());
+	// Type with the phone's own keyboard input, not by script. A plain text box
+	// on the same page shows whether a lost letter is the composer's doing.
 	const prompt = "teach me photosynthesis";
-	for (const word of prompt.split(" ")) { adb("shell", "input", "text", word === "photosynthesis" ? word : `${word}%s`); await delay(300); }
-	const typed = () => page(() => document.querySelector('[data-testid="composer"] [data-file-path-input]').innerText.replace(/\s+/g, " ").trim());
-	await until("typed text", async () => (await typed()).endsWith("photosynthesis"));
-	console.log(`   typed: ${JSON.stringify(await typed())}`);
-	assert.equal(await typed(), prompt, "no typed letter may be lost");
+	const typeInto = async (kind) => {
+		await page((plain) => {
+			document.querySelector("#plain-control")?.remove();
+			let field = document.querySelector('[data-testid="composer"] [data-file-path-input]');
+			if (plain) {
+				field = document.createElement("textarea");
+				field.id = "plain-control";
+				field.style.cssText = "position:fixed;top:80px;left:20px;z-index:9999";
+				document.body.append(field);
+			}
+			window.typedField = field;
+			window.typedEvents = [];
+			const start = performance.now();
+			for (const type of ["keydown", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "blur", "focus"]) {
+				field.addEventListener(type, (event) => window.typedEvents.push(`${Math.round(performance.now() - start)} ${type} ${event.data ?? event.key ?? ""} [${field.value ?? field.textContent}]`), true);
+			}
+			field.focus();
+		}, kind === "plain");
+		for (const word of prompt.split(" ")) { adb("shell", "input", "text", word === "photosynthesis" ? word : `${word}%s`); await delay(300); }
+		const typed = () => page(() => (window.typedField.value ?? window.typedField.innerText).replace(/\s+/g, " ").trim());
+		await until("typed text", async () => (await typed()).endsWith("photosynthesis"));
+		const value = await typed();
+		console.log(`   typed (${kind}): ${JSON.stringify(value)}`);
+		if (value !== prompt) console.log((await page(() => window.typedEvents.slice(0, 60))).map((line) => `     ${line}`).join("\n"));
+		return value;
+	};
+	await typeInto("plain");
+	await page(() => document.querySelector("#plain-control").remove());
+	assert.equal(await typeInto("composer"), prompt, "no typed letter may be lost");
 	await page(() => document.querySelector('[data-testid="composer"] button[aria-label="Send"], button[aria-label="Start session"]').click());
 	await shown("Photosynthesis turns light into", 90);
 	assert.ok(requests.length >= 2, "the model must be called again after its tool result");

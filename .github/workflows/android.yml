@@ -78,10 +78,10 @@ jobs:
           ram-size: 4096M
           disk-size: 6000M
           script: |
-            node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
             adb push "$RUNNER_TEMP/arm64.tar" /data/local/tmp/arm64.tar
             adb shell "mkdir -p /data/local/tmp/arm64 && cd /data/local/tmp/arm64 && tar -xf ../arm64.tar && chmod 755 liblhnode.so && for part in sqlite canvas resvg; do ./liblhnode.so native.cjs \$part 2>&1 || echo \"arm64 \$part failed with code \$?\"; done"
             node scripts/smoke-android.mjs "$RUNNER_TEMP/arm64-debug.apk" android-smoke/arm64 || echo "::warning::The arm64 app did not pass under translation"
+            node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
       - uses: actions/upload-artifact@v7
         if: always()
         with:
