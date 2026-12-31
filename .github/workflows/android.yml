@@ -51,6 +51,8 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+      - run: gradle -p android --no-daemon assembleDebug && cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/arm64-debug.apk"
+
       # Emulators can translate arm64, so try the phone's own native files there too.
       - run: |
           mkdir -p "$RUNNER_TEMP/arm64" && cd "$RUNNER_TEMP/arm64"
@@ -78,7 +80,8 @@ jobs:
           script: |
             node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
             adb push "$RUNNER_TEMP/arm64.tar" /data/local/tmp/arm64.tar
-            adb shell "getprop ro.product.cpu.abilist; getprop ro.enable.native.bridge.exec; mkdir -p /data/local/tmp/arm64 && cd /data/local/tmp/arm64 && tar -xf ../arm64.tar && chmod 755 liblhnode.so && ./liblhnode.so native.cjs" || echo "::warning::arm64 native files could not be tested on this emulator"
+            adb shell "mkdir -p /data/local/tmp/arm64 && cd /data/local/tmp/arm64 && tar -xf ../arm64.tar && chmod 755 liblhnode.so && for part in sqlite canvas resvg; do ./liblhnode.so native.cjs \$part 2>&1 || echo \"arm64 \$part failed with code \$?\"; done"
+            node scripts/smoke-android.mjs "$RUNNER_TEMP/arm64-debug.apk" android-smoke/arm64 || echo "::warning::The arm64 app did not pass under translation"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -104,5 +107,5 @@ jobs:
           path: out
       - run: |
           cd out
-          zip -qrj android-smoke.zip android-smoke
+          (cd android-smoke && zip -qr ../android-smoke.zip .)
           gh release create "android-build-${{ github.run_number }}" --draft --target "$GITHUB_SHA" --title "Android build ${{ github.run_number }}" --notes "Unsigned test build." learnharness-android-arm64-unsigned/*.apk android-smoke.zip

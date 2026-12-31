@@ -117,7 +117,7 @@ try {
 	let url = await connect();
 	await until("the home page", () => page(() => document.readyState === "complete" && !!document.querySelector("[data-file-path-input]")), 180);
 	pass(`first start, including unpacking: ${Math.round((Date.now() - started) / 1000)} s`);
-	await delay(1500);
+	await delay(5000);
 	screenshot("home");
 
 	const runtime = await page(() => ({ width: innerWidth, overflow: document.documentElement.scrollWidth - innerWidth, agent: navigator.userAgent }));
@@ -146,8 +146,12 @@ try {
 
 	// Type with the phone's own keyboard input, not by script.
 	await page(() => document.querySelector('[data-testid="composer"] [data-file-path-input]').focus());
-	adb("shell", "input", "text", "teach%sme%sphotosynthesis");
-	await until("typed text", () => page(() => document.querySelector('[data-testid="composer"] [data-file-path-input]').innerText.includes("photosynthesis")));
+	const prompt = "teach me photosynthesis";
+	for (const word of prompt.split(" ")) { adb("shell", "input", "text", word === "photosynthesis" ? word : `${word}%s`); await delay(300); }
+	const typed = () => page(() => document.querySelector('[data-testid="composer"] [data-file-path-input]').innerText.replace(/\s+/g, " ").trim());
+	await until("typed text", async () => (await typed()).endsWith("photosynthesis"));
+	console.log(`   typed: ${JSON.stringify(await typed())}`);
+	assert.equal(await typed(), prompt, "no typed letter may be lost");
 	await page(() => document.querySelector('[data-testid="composer"] button[aria-label="Send"], button[aria-label="Start session"]').click());
 	await shown("Photosynthesis turns light into", 90);
 	assert.ok(requests.length >= 2, "the model must be called again after its tool result");
