@@ -6,6 +6,7 @@ import { PaperclipIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
+import { ANDROID_FILES_EVENT } from "@/components/android";
 import { BROWSER_NOTICE } from "@/components/file-path-drop-zone";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "./interaction-layers";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
@@ -49,6 +50,8 @@ function useDesktopPaths(): boolean {
 	return useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile), () => false);
 }
 
+const useAndroid = () => useSyncExternalStore(noSubscribe, () => Boolean(window.LHAndroid), () => false);
+
 /** The choice menu owns Escape with the same layer law as MenuShell, while
  * retaining its paperclip/composer-specific geometry. Mount separately so a
  * closed button remains safe in standalone/static renders. Notices are passive. */
@@ -72,6 +75,14 @@ function AttachmentPopup({ anchorRef, rootRef, open, close, children }: {
 	</InteractionLayerOwner.Provider>, portal);
 }
 
+let pendingAndroid: AbortController | undefined;
+/** A canceled Android picker says nothing, so a new request replaces the last. */
+function androidRequest(): AbortSignal {
+	pendingAndroid?.abort();
+	pendingAndroid = new AbortController();
+	return pendingAndroid.signal;
+}
+
 /**
  * The attach button (issue #285): the picker's twin of a file drop — files
  * stay where they are and only their quoted paths enter the draft, at the
@@ -85,6 +96,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 	const controller = useOptionalInteractionLayers();
 	const pickerRef = useRef<HTMLInputElement>(null);
 	const desktop = useDesktopPaths();
+	const android = useAndroid();
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const popupRef = useRef<HTMLDivElement>(null);
 	const choosingFolder = useRef(false);
@@ -124,6 +136,16 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 		document.addEventListener("pointerdown", dismissOutside);
 		return () => document.removeEventListener("pointerdown", dismissOutside);
 	}, [open, notice, controller]);
+	/** Android has one picker and no folders to point at, so it skips the menu.
+	 * Only the composer that asked takes the files. */
+	const attachFromAndroid = () => {
+		const editor = editorRef.current;
+		window.addEventListener(ANDROID_FILES_EVENT, (event) => {
+			const paths = (event as CustomEvent<string[]>).detail;
+			if (paths.length > 0 && editor?.isConnected) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+		}, { once: true, signal: androidRequest() });
+		window.LHAndroid?.attachFiles();
+	};
 	const chooseFolder = async () => {
 		if (choosingFolder.current) return;
 		const editor = editorRef.current;
@@ -156,16 +178,16 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>
-			<Hint label={desktop ? "Attach files or a folder" : BROWSER_NOTICE}>
+			<Hint label={desktop ? "Attach files or a folder" : android ? "Attach files" : BROWSER_NOTICE}>
 				<button
 					ref={buttonRef}
 					type="button"
 					aria-label="Attach files"
-					aria-disabled={!desktop}
+					aria-disabled={!desktop && !android}
 					aria-haspopup="menu"
 					aria-expanded={open}
 					data-testid="attach-files"
-					onClick={() => { if (desktop) { setNotice(""); setOpen(!open); } }}
+					onClick={() => { if (android) attachFromAndroid(); else if (desktop) { setNotice(""); setOpen(!open); } }}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
 					<PaperclipIcon className="size-4" />

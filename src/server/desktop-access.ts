@@ -24,6 +24,21 @@ export function desktopAPIAuthorized(
 	return actual.length === wanted.length && timingSafeEqual(actual, wanted);
 }
 
+/** The Android app runs this server on the phone's loopback address, which
+ * every other installed app can reach. Its WebView cannot add a header to page
+ * requests, so it carries a per-launch secret in a private HttpOnly cookie. Unlike
+ * the desktop header this also guards pages: they contain learning records. */
+export const ACCESS_COOKIE = "lh-access";
+export function accessCookieRefusal(headers: Headers, env: Record<string, string | undefined> = process.env): string | undefined {
+	const expected = env.LH_ACCESS_COOKIE_SECRET;
+	if (expected === undefined) return;
+	const supplied = (headers.get("cookie") ?? "").split(";").map((part) => part.trim())
+		.find((part) => part.startsWith(`${ACCESS_COOKIE}=`))?.slice(ACCESS_COOKIE.length + 1);
+	const actual = Buffer.from(supplied ?? ""), wanted = Buffer.from(expected);
+	if (expected.length >= 64 && actual.length === wanted.length && timingSafeEqual(actual, wanted)) return;
+	return "LearnHarness on this phone can only be opened from its own app.";
+}
+
 /** Same-origin browser controls, not user authentication. Web/dev deliberately
  * retains the existing shared-server/API-key trust model. Never trust forwarded
  * origins or add CORS grants here. A public deployment needs its own access gate. */
@@ -57,7 +72,7 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
 /** Shared by Proxy and the streamed document route that deliberately bypasses
  * Proxy's truncated body clone. Check before any route-specific work. */
 export function apiRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
-	if (browserOnlyMode(env)) return browserAPIRefusal(request, env);
+	if (browserOnlyMode(env)) return accessCookieRefusal(request.headers, env) ?? browserAPIRefusal(request, env);
 	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
 }
 

@@ -29,6 +29,8 @@ export function localSttStatusResponse(deps: LocalSttDeps = localSttDeps()): Res
 
 /** Only the explicit model-download action starts network I/O. */
 export function localSttDownloadResponse(deps: LocalSttDeps = localSttDeps()): Response {
+	// The speech engine has no Android build. Refuse before the large model download.
+	if (process.platform === "android") return Response.json({ error: "On-device dictation is not available on Android. Choose another engine." }, { status: 501, headers });
 	if (deps.removal) return Response.json({ error: "Model removal is in progress" }, { status: 409, headers });
 	// Errors and progress are exposed in model status, not this response.
 	deps.model.download().catch(() => {});

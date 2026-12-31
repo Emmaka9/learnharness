@@ -72,6 +72,11 @@ import { FilePathDropZone } from "@/components/file-path-drop-zone";
 import type { DesktopUIPreferences } from "@/components/ui-preferences";
 export const SIDEBAR_AUTOCLOSE = 928;
 
+/** Below this width (the desktop window's own floor, so phones only) the
+ * sidebar is a drawer over the page. It always starts closed, closes after
+ * navigation, and never changes the saved desktop preference. */
+export const PHONE_WIDTH = 640;
+
 // Module scope, guarded for SSR (the server has no navigator).
 const IS_ELECTRON = typeof navigator !== "undefined" && navigator.userAgent.includes("Electron");
 
@@ -118,10 +123,12 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; requestedOpen: boolean; toggle: () => void }>({
+const SidebarContext = createContext<{ open: boolean; requestedOpen: boolean; phone: boolean; toggle: () => void; closeDrawer: () => void }>({
 	open: false,
 	requestedOpen: false,
+	phone: false,
 	toggle: () => {},
+	closeDrawer: () => {},
 });
 
 export function useSidebar() {
@@ -142,6 +149,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// mismatch); the stored value is applied after mount.
 	const [open, setOpen] = useState(false);
 	const [narrow, setNarrow] = useState(false);
+	const [phone, setPhone] = useState(false);
+	const [drawer, setDrawer] = useState(false);
 	const [mounted, setMounted] = useState(false);
 
 	useEffect(() => {
@@ -177,14 +186,32 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	// Both this and the mount effect land before the first paint, so a
 	// narrow window never flashes the open sidebar on load.
 	useEffect(() => {
-		if (!IS_ELECTRON) return; // plain-browser tabs open freely
-		const onResize = () => setNarrow(window.innerWidth < SIDEBAR_AUTOCLOSE);
+		const onResize = () => {
+			setPhone(window.innerWidth < PHONE_WIDTH);
+			// Plain-browser tabs above phone width open freely.
+			if (IS_ELECTRON) setNarrow(window.innerWidth < SIDEBAR_AUTOCLOSE);
+		};
 		onResize();
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
 
+	const closeDrawer = useCallback(() => setDrawer(false), []);
+	const pathname = usePathname();
+	useEffect(() => setDrawer(false), [pathname, phone]);
+	// The Android shell asks the page first when Back is pressed.
+	useEffect(() => {
+		if (!phone || !drawer) return;
+		const onBack = (event: Event) => { event.preventDefault(); setDrawer(false); };
+		window.addEventListener("lh:android-back", onBack);
+		return () => window.removeEventListener("lh:android-back", onBack);
+	}, [phone, drawer]);
+
 	const toggle = useCallback(() => {
+		if (phone) {
+			setDrawer((v) => !v);
+			return;
+		}
 		// Opening while narrow (auto-closed, or the user's own closed-at-
 		// narrow): ask the shell to widen to the threshold — the resize
 		// listener flips `narrow` and the sidebar appears. The preference
@@ -200,7 +227,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow, open, phone]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -216,7 +243,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, requestedOpen: open, toggle }}>
+		<SidebarContext.Provider value={{ open: phone ? drawer : open && !narrow, requestedOpen: !phone && open, phone, toggle, closeDrawer }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>
@@ -229,7 +256,8 @@ const sidebarToggleFootprint = (open: boolean) => cn("sidebar-motion h-9 shrink-
 /** Reserve the toggle's animated width and native traffic-light gutter
  * in a separate paint layer without adding a second control or drag mask. */
 export function SidebarToggleSpacer() {
-	const { open } = useSidebar();
+	const { open: sidebarOpen, phone } = useSidebar();
+	const open = sidebarOpen && !phone; // the drawer covers the header; nothing moves
 	return <span aria-hidden="true" className={sidebarToggleFootprint(open)} />;
 }
 
@@ -246,7 +274,8 @@ export function SidebarToggleSpacer() {
  *  The icon fades with the slot and is clipped by it as it collapses —
  *  no popping in either direction. */
 export function SidebarToggle() {
-	const { open, toggle } = useSidebar();
+	const { open: sidebarOpen, phone, toggle } = useSidebar();
+	const open = sidebarOpen && !phone;
 	return (
 		<span className={cn(sidebarToggleFootprint(open), "lh-no-drag relative flex overflow-hidden")}>
 			<Hint label="Open sidebar" action="toggle-sidebar">
@@ -486,7 +515,7 @@ export function SidebarLogo({ graphRendering, catalog }: {
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
-	const { open, toggle } = useSidebar();
+	const { open, phone, toggle, closeDrawer } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [storedFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -524,8 +553,9 @@ function SessionsSidebar() {
 	   message is sent (and that message becomes its title). Search: a
 	   client-side filter over the poll snapshot — no server round trip. */
 	const newSession = useCallback(() => {
+		closeDrawer(); // already on the draft page: no navigation closes it
 		router.push("/chat/new");
-	}, [router]);
+	}, [router, closeDrawer]);
 
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. FOLDERS
@@ -953,6 +983,7 @@ function SessionsSidebar() {
 							kbdSelected={kbdId === c.id}
 							onOpen={() => {
 								setKbdIndex(null);
+								closeDrawer();
 								router.push(`/chat/${c.id}`);
 							}}
 							onContextMenu={(e) => openContext(e, c)}
@@ -998,11 +1029,15 @@ function SessionsSidebar() {
 		);
 	});
 
-	return (
+	return (<>
+		{phone && open && <button type="button" aria-label="Close sidebar" tabIndex={-1} data-testid="sidebar-scrim" className="fixed inset-0 z-40 bg-black/50" onClick={closeDrawer} />}
 		<aside
 			data-lh-panel="sidebar"
-			className={cn("sidebar-motion relative shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", phone ? "fixed inset-y-0 left-0 z-50" : "relative", open ? "w-72" : "w-0")}
 			aria-hidden={!open}
+			inert={phone && !open}
+			// A link to the page already open navigates nowhere, so close here too.
+			onClick={(event) => { if (event.target instanceof Element && event.target.closest("a[href]")) closeDrawer(); }}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
@@ -1047,7 +1082,7 @@ function SessionsSidebar() {
 						type="button"
 						data-testid="new-session-practice"
 						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
+						onClick={() => { closeDrawer(); router.push("/chat/new?mode=practice"); }}
 						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
 						<DumbbellIcon className="size-3 shrink-0" />
@@ -1062,7 +1097,7 @@ function SessionsSidebar() {
 							type="button"
 							data-testid={`new-session-kind-${kind.id}`}
 							title={kind.label}
-							onClick={() => router.push(`/chat/new?kind=${encodeURIComponent(kind.id)}`)}
+							onClick={() => { closeDrawer(); router.push(`/chat/new?kind=${encodeURIComponent(kind.id)}`); }}
 							className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 						>
 							<SessionKindIcon icon={kind.icon} className="size-3" />
@@ -1384,7 +1419,7 @@ function SessionsSidebar() {
 					onDeleted={onFolderDeleted}
 				/>
 			</aside>
-	);
+	</>);
 }
 
 /** The app frame: sidebar inline + content. Rendered once in the root layout. */

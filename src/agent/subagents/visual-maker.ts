@@ -215,7 +215,8 @@ export async function runVisualMaker(input: VisualMakerInput, opts: VisualMakerO
 	const pdf = input.pdf;
 	const maxIterations = opts.maxIterations;
 
-	const reason = headless.unavailableReason();
+	// Diagrams render natively. Android has no browser engine and does not need one here.
+	const reason = process.platform === "android" ? null : headless.unavailableReason();
 	if (reason) {
 		return { svg: "", notes: `FAILED: ${reason}` };
 	}

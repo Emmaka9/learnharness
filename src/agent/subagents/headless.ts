@@ -124,8 +124,9 @@ export function resolveChromeExecutablePath(): string | null {
 	return null;
 }
 
-const NO_CHROME_MESSAGE =
-	"No render engine available: the app's own browser helper failed to start and no system Chrome/Chromium was found. " +
+const NO_CHROME_MESSAGE = process.platform === "android"
+	? "Interactive demos cannot be made in the Android app: they must be tested in a separate browser, which a phone cannot provide. Explain with text, math or a diagram instead."
+	: "No render engine available: the app's own browser helper failed to start and no system Chrome/Chromium was found. " +
 	"Install Google Chrome or set CHROME_PATH to a Chrome executable. " +
 	"(Verification is mandatory — demos are never delivered untested.)";
 

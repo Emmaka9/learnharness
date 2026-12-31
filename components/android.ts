@@ -1,0 +1,35 @@
+/** The Android shell's bridge (android/, MainActivity.Bridge). Absent elsewhere. */
+export interface AndroidBridge {
+	/** Android's file picker. Copies the choice into the app, then sends ANDROID_FILES_EVENT. */
+	attachFiles(): void;
+	/** Android's save dialog. A WebView cannot download blob: URLs itself. */
+	saveFile(name: string, type: string, base64: string): void;
+	setAppearance(dark: boolean, background: string): void;
+}
+declare global {
+	interface Window { LHAndroid?: AndroidBridge }
+}
+
+/** `detail`: the attached files' paths on the phone. */
+export const ANDROID_FILES_EVENT = "lh:android-files";
+
+/** Save a blob on click: a download, or Android's save dialog in the app. */
+export function saveBlob(name: string, blob: Blob): void {
+	const android = window.LHAndroid;
+	if (android) {
+		const reader = new FileReader();
+		reader.onload = () => {
+			const url = String(reader.result);
+			android.saveFile(name, blob.type, url.slice(url.indexOf(",") + 1));
+		};
+		reader.readAsDataURL(blob);
+		return;
+	}
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement("a");
+	a.href = url;
+	a.download = name;
+	a.click();
+	// Chromium keeps the download alive past the revoke.
+	URL.revokeObjectURL(url);
+}

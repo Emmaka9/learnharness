@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
 import { proxy } from "../proxy.ts";
-import { browserAPIRefusal, browserHostAllowed, browserOnlyMode } from "../src/server/desktop-access.ts";
+import { accessCookieRefusal, apiRequestRefusal, browserAPIRefusal, browserHostAllowed, browserOnlyMode } from "../src/server/desktop-access.ts";
 
 const secret = "a".repeat(64);
 
@@ -124,5 +124,31 @@ describe("package scripts", () => {
 		assert.match(scripts.dev, /^npm run plugins:build-core && npm run plugins:build-authoring && next dev -H localhost\b/);
 		assert.match(scripts.start, /^next start -H localhost\b/);
 		assert.match(scripts["desktop:dev"], /"npm run dev"/);
+	});
+});
+
+describe("Android access cookie", () => {
+	const page = (path: string, cookie?: string) => proxy(new NextRequest(`http://127.0.0.1:47831${path}`, cookie ? { headers: { cookie } } : {})).status;
+	const env = { ...browserEnv, LH_ACCESS_COOKIE_SECRET: secret };
+
+	it("refuses pages and the API to other apps on the phone", () => {
+		withEnv(env, () => {
+			for (const path of ["/", "/chat/chat_1", "/settings", "/api", "/api/chats", "/api/keys"]) {
+				assert.equal(page(path), 403, path);
+				assert.equal(page(path, `lh-access=${"b".repeat(64)}`), 403, path);
+				assert.equal(page(path, `other=1; lh-access=${secret}`), 200, path);
+			}
+		});
+	});
+
+	it("covers the streamed document route, which bypasses the proxy", () => {
+		const url = "http://127.0.0.1:47831/api/plugins/x/documents/markdown";
+		assert.match(apiRequestRefusal(request(url), env)!, /own app/);
+		assert.equal(apiRequestRefusal(request(url, { headers: { cookie: `lh-access=${secret}` } }), env), undefined);
+	});
+
+	it("changes nothing when unset and fails closed on a short secret", () => {
+		withEnv({ ...env, LH_ACCESS_COOKIE_SECRET: undefined }, () => assert.equal(page("/"), 200));
+		assert.match(accessCookieRefusal(new Headers({ cookie: "lh-access=" }), { LH_ACCESS_COOKIE_SECRET: "" })!, /own app/);
 	});
 });

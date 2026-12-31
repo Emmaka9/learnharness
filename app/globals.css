@@ -1113,6 +1113,21 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
 .lh-right-panel {
 	width: var(--lh-panel-width);
 }
+/* A phone has no room beside the page: the companion covers it instead. */
+@media (max-width: 639.98px) {
+	.lh-right-panel:not([hidden]) {
+		position: absolute;
+		inset: 0;
+		z-index: 30;
+		width: 100%;
+	}
+	.lh-right-panel:not([hidden]) > [data-right-panel-inner] {
+		width: 100% !important;
+	}
+	.lh-right-panel > [role="separator"] {
+		display: none;
+	}
+}
 /* Paint the divider without giving the collapsing flex item a minimum
    border-box width. A snapped border cannot cancel a CSS pixel of margin
    at fractional zoom. */

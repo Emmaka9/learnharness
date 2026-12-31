@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="app_name">LearnHarness</string>
+	<string name="channel">LearnHarness is running</string>
+	<string name="running">LearnHarness is running</string>
+	<string name="stop">Stop</string>
+	<string name="unpacking">Setting up for the first time.\nThis can take a minute.</string>
+	<string name="starting">Starting…</string>
+	<string name="stopped">LearnHarness is stopped.</string>
+	<string name="failed">LearnHarness could not start.</string>
+	<string name="retry">Start again</string>
+	<string name="copy">Copy details</string>
+	<string name="saved">Saved</string>
+	<string name="save_failed">Could not save the file</string>
+	<string name="attach_failed">Could not attach the file</string>
+	<string name="no_browser">No browser is installed</string>
+</resources>

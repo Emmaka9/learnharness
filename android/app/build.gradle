@@ -1,0 +1,49 @@
+import groovy.json.JsonSlurper
+
+plugins {
+	id "com.android.application"
+}
+
+def pkg = new JsonSlurper().parse(file("../../package.json"))
+def parts = pkg.version.tokenize("-")[0].tokenize(".").collect { it as int }
+
+android {
+	namespace "ai.learnharness.android"
+	compileSdk 35
+
+	defaultConfig {
+		applicationId "ai.learnharness.android"
+		minSdk 26
+		targetSdk 35
+		// LH_ANDROID_BUILD separates builds of one version, so updates install.
+		versionCode((parts[0] * 10000 + parts[1] * 100 + parts[2]) * 1000 + ((System.getenv("LH_ANDROID_BUILD") ?: "0") as int) % 1000)
+		versionName pkg.version
+	}
+
+	buildTypes {
+		release {
+			minifyEnabled false
+			// Signed separately; the key is never in this repository.
+		}
+	}
+
+	// scripts/build-android.mjs writes the server archive and native files here.
+	sourceSets.main {
+		assets.srcDirs = ["generated/assets"]
+		jniLibs.srcDirs = ["generated/jniLibs"]
+	}
+
+	androidResources {
+		noCompress "zip"
+	}
+
+	packaging {
+		// Node runs as a separate process, so its executable must be a real file.
+		jniLibs.useLegacyPackaging = true
+	}
+
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+}
