@@ -100,7 +100,8 @@ function page(fn, ...args) {
 }
 const shown = (text, seconds) => until(`"${text}" on screen`, () => page((value) => document.body.innerText.includes(value), text), seconds);
 
-const serverPids = () => quiet(() => shell("pidof liblhnode.so")).split(/\s+/).filter(Boolean);
+// Next renames its process.
+const serverPids = () => shell("ps -A -o PID,ARGS").split("\n").filter((line) => /liblhnode\.so|next-server/.test(line)).map((line) => line.trim().split(/\s+/)[0]);
 
 try {
 	quiet(() => adb("uninstall", APP));

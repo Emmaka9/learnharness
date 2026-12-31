@@ -51,6 +51,14 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+      # Emulators can translate arm64, so try the phone's own native files there too.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/arm64" && cd "$RUNNER_TEMP/arm64"
+          cp "$GITHUB_WORKSPACE"/android/app/generated/jniLibs/arm64-v8a/*.so .
+          unzip -qo "$GITHUB_WORKSPACE"/android/app/generated/assets/server.zip 'node_modules/@napi-rs/*' 'node_modules/@resvg/*'
+          cp "$GITHUB_WORKSPACE"/android/test/native.cjs .
+          tar -cf ../arm64.tar .
+
       # The emulator build differs only in processor type.
       - run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" node scripts/build-android.mjs --abis x86_64
       - run: gradle -p android --no-daemon assembleDebug
@@ -67,9 +75,33 @@ jobs:
           profile: pixel_7
           ram-size: 4096M
           disk-size: 6000M
-          script: node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
+          script: |
+            node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
+            adb push "$RUNNER_TEMP/arm64.tar" /data/local/tmp/arm64.tar
+            adb shell "getprop ro.product.cpu.abilist; getprop ro.enable.native.bridge.exec; mkdir -p /data/local/tmp/arm64 && cd /data/local/tmp/arm64 && tar -xf ../arm64.tar && chmod 755 liblhnode.so && ./liblhnode.so native.cjs" || echo "::warning::arm64 native files could not be tested on this emulator"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: android-smoke
           path: android-smoke
+
+  # A private draft on this repository, never a published release.
+  draft:
+    name: Save the APK as a draft release
+    if: github.event_name == 'push'
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+      - run: |
+          cd out
+          zip -qrj android-smoke.zip android-smoke
+          gh release create "android-build-${{ github.run_number }}" --draft --target "$GITHUB_SHA" --title "Android build ${{ github.run_number }}" --notes "Unsigned test build." learnharness-android-arm64-unsigned/*.apk android-smoke.zip

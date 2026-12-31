@@ -11,7 +11,7 @@ The app runs the ordinary LearnHarness server on the phone and shows its page. N
 | `server/boot.cjs` | Starts `server.js`, reports when it owns its port, and stops with the app. |
 | `scripts/build-android.mjs` | Turns the standalone server into the APK's `server.zip` and adds Node.js for Android. |
 
-Other apps on the phone can reach `127.0.0.1` too. The app therefore starts the server with a new `LH_ACCESS_COOKIE_SECRET` each time and gives only its own WebView the matching cookie. Every page and API request without it gets 403.
+Other apps on the phone can reach `127.0.0.1` too. Each launch therefore makes a new secret and gives only the app's own WebView the matching cookie. `boot.cjs` answers every request without it with 403.
 
 Learning records are in the app's private storage and in Android's backup. API keys and sign-ins are excluded from backup. Uninstalling the app deletes both.
 

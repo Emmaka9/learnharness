@@ -23,7 +23,6 @@ export function externalCliEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Pro
 	// The per-launch desktop API capability is for the trusted window only
 	// (same rule as the browser-service helper's spawn env).
 	delete result.LH_DESKTOP_API_SECRET;
-	delete result.LH_ACCESS_COOKIE_SECRET;
 	delete result.LH_DESKTOP_SERVER;
 	return result;
 }
