@@ -5,6 +5,7 @@ import https from "node:https";
 import type { AddressInfo, LookupFunction } from "node:net";
 import { it } from "node:test";
 import { createAddressCheckedAgent, isPublicAddress, safeFetch } from "../src/agent/tools/safe-fetch.ts";
+import { NO_IPV6 } from "./helpers/ipv6.ts";
 
 // Public hostname strings are never resolved externally. Only the owned
 // loopback listeners below are contacted, via this deterministic lookup.
@@ -16,7 +17,7 @@ function lookup(next: () => string): LookupFunction {
 	};
 }
 
-it("checks a hostname's actual peer again when DNS changes on a new connection", async () => {
+it("checks a hostname's actual peer again when DNS changes on a new connection", { skip: NO_IPV6 }, async () => {
 	let hits = 0, lookups = 0;
 	const server = http.createServer((_request, response) => {
 		hits++;
