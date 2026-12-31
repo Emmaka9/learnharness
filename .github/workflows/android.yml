@@ -88,7 +88,8 @@ jobs:
   # A private draft on this repository, never a published release.
   draft:
     name: Save the APK as a draft release
-    if: github.event_name == 'push'
+    # Also after a failed test, for its screenshots.
+    if: always() && github.event_name == 'push'
     needs: apk
     runs-on: ubuntu-24.04
     timeout-minutes: 5

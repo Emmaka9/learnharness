@@ -77,6 +77,8 @@ async function connect() {
 	}, 240);
 	socket = new WebSocket(target.webSocketDebuggerUrl);
 	await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+	// The page is listed before it has loaded.
+	await until("the page to load", () => page(() => location.protocol === "http:" && document.readyState === "complete"), 90);
 	return new URL(target.url);
 }
 let nextId = 0;
