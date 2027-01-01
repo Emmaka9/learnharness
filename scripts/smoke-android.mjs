@@ -140,7 +140,10 @@ const modelPort = model.address().port;
 
 // ── The app's page ───────────────────────────────────────────────────────
 let socket;
-async function connect() {
+/** How often Android reported that the page's process crashed. */
+const pageCrashes = () => quiet(() => adb("logcat", "-d")).match(/Renderer process .* crash detected/g)?.length ?? 0;
+async function connect(tries = 3) {
+	const crashes = pageCrashes();
 	socket?.close();
 	const pid = await until("the app process", () => shell(`pidof ${APP}`));
 	adb("forward", "tcp:9333", `localabstract:webview_devtools_remote_${pid}`);
@@ -155,7 +158,13 @@ async function connect() {
 		setTimeout(() => reject(new Error("The page's debugger did not answer")), 60_000).unref();
 	});
 	// The page is listed before it has loaded.
-	await until("the page to load", () => page(() => location.protocol === "http:" && document.readyState === "complete"), 90);
+	try { await until("the page to load", () => page(() => location.protocol === "http:" && document.readyState === "complete"), 90); } catch (error) {
+		// On Android 16, a thread of Android's own now and then crashes a page's new
+		// process. The app then opens another page, which this must connect to.
+		if (tries < 2 || pageCrashes() === crashes) throw error;
+		console.log("   the page's process crashed while it started; connecting to the next one");
+		return connect(tries - 1);
+	}
 	return new URL(target.url);
 }
 let nextId = 0;
@@ -437,6 +446,7 @@ try {
 	// The browser engine of the Android 15 image once crashed here one time in three.
 	await feature("Settings opens and closes ten times without a crash", async () => {
 		assert.equal(await page(() => getComputedStyle(document.querySelector(".lh-composer-fit")).containerType), await page(() => CSS.supports("interpolate-size", "allow-keywords")) ? "inline-size" : "normal");
+		const before = pageCrashes();
 		for (let time = 0; time < 10; time++) {
 			await page(() => document.querySelector('[aria-label="Open sidebar"]')?.click());
 			await until("the way to Settings", () => page(() => { const button = [...document.querySelectorAll('[data-lh-panel="sidebar"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "settings"); button?.click(); return !!button; }), 10);
@@ -450,7 +460,7 @@ try {
 			await delay(800);
 			if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(500); }
 		}
-		assert.equal(quiet(() => adb("logcat", "-d")).match(/Renderer process .* crash detected/g)?.length ?? 0, 0);
+		assert.equal(pageCrashes(), before);
 		assert.equal(await page(() => location.pathname), chat);
 	});
 
