@@ -366,6 +366,47 @@ try {
 	assert.equal(await page(() => location.pathname), chat);
 	pass("Back closes the drawer and stays in the lesson");
 
+	// EXPERIMENT: when does the page's process crash?
+	const nav = '[data-testid="settings-nav"]';
+	const crashes = () => Number(quiet(() => shell("logcat -d | grep -c 'crash detected'")) || 0);
+	async function round(name, { visit, close }) {
+		const before = crashes();
+		let step = "open";
+		try {
+			await page(() => document.querySelector('[aria-label="Open sidebar"]')?.click());
+			await until("Settings button", () => page(() => { const button = [...document.querySelectorAll('[data-lh-panel="sidebar"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "settings"); button?.click(); return !!button; }), 10);
+			await until("Settings", () => page((nav) => document.querySelectorAll(`${nav} button`).length > 3, nav), 20);
+			await delay(700);
+			if (visit) for (const id of await page((nav) => [...document.querySelectorAll(`${nav} button`)].map((button) => button.dataset.testid), nav)) {
+				step = id;
+				await page((id) => document.querySelector(`[data-testid="${id}"]`).click(), id);
+				await delay(visit);
+			}
+			step = "close";
+			if (close === "back") adb("shell", "input", "keyevent", "BACK");
+			else await page(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+			await until("Settings to close", () => page((nav) => !document.querySelector(nav), nav), 8);
+			step = "after";
+			await delay(1500);
+			await page(() => 1);
+		} catch (error) { console.log(`   ${name}: ${step}: ${error.message}`); }
+		const crashed = crashes() > before;
+		console.log(`PROBE ${name}: ${crashed ? "CRASH at " + step : "fine"}`);
+		if (crashed) { await delay(3000); launch(); await connect(); await page((path) => { location.href = path; }, chat); await delay(4000); }
+		else if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(800); }
+	}
+	const a11y = () => quiet(() => shell("dumpsys accessibility")).match(/(?:touchExplorationEnabled|isUiAutomation|Ui Automation|Enabled services)[^\n]*/gi)?.slice(0, 4).join(" | ");
+	console.log(`webview ${shell("dumpsys webviewupdate | grep -m1 'Current WebView'")}; ${a11y()}`);
+	for (let n = 1; n <= 3; n++) await round(`visit+back, no accessibility ${n}`, { visit: 500, close: "back" });
+	onScreen("-");
+	console.log(a11y());
+	for (let n = 1; n <= 3; n++) await round(`visit+back, after uiautomator ${n}`, { visit: 500, close: "back" });
+	for (let n = 1; n <= 3; n++) { onScreen("-"); await round(`back only, fresh uiautomator ${n}`, { visit: 0, close: "back" }); }
+	for (let n = 1; n <= 3; n++) { onScreen("-"); await round(`visit+back, fresh uiautomator ${n}`, { visit: 500, close: "back" }); }
+	for (let n = 1; n <= 3; n++) { onScreen("-"); await round(`visit+page escape, fresh uiautomator ${n}`, { visit: 500, close: "escape" }); }
+	console.log(quiet(() => adb("logcat", "-d", "-b", "crash", "-v", "raw")).split("\n").filter((line) => !/^\s*$/.test(line)).slice(0, 160).map((line) => line.slice(0, 220)).join("\n"));
+	process.exit(0);
+
 	await feature("the text field stays above the keyboard, and its keys type and delete", async () => {
 		await tap("Ask, answer.*");
 		await until("the keyboard", keyboardShown, 30);

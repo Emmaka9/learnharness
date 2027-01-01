@@ -21,7 +21,7 @@ jobs:
   # For a commit that changes only the device test and says [smoke only]: run
   # it on the last x86_64 build instead of building again.
   smoke:
-    name: Test the last build again (Android ${{ matrix.api == 35 && '15' || '16, 16 KB pages' }})
+    name: Crash experiment (${{ matrix.cores }} cores)
     if: contains(github.event.head_commit.message, '[smoke only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -29,8 +29,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 35, target: google_apis }
-          - { api: 36, target: google_apis_ps16k }
+          - { api: 35, target: google_apis, cores: 4 }
+          - { api: 35, target: google_apis, cores: 2 }
     permissions:
       contents: read
       actions: read
@@ -56,7 +56,7 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_7
-          cores: 4
+          cores: ${{ matrix.cores }}
           ram-size: 4096M
           disk-size: 8000M
           script: LH_SMOKE_UPDATE=out/update.apk node scripts/smoke-android.mjs out/first.apk android-smoke
