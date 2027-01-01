@@ -64,7 +64,7 @@ const parts = {
 	python() {
 		const run = (args, input) => {
 			const started = Date.now();
-			const result = require("node:child_process").spawnSync("./python3", args, { input, encoding: "utf8", env: { ...process.env, LH_ANDROID_SERVER: __dirname, TMPDIR: __dirname } });
+			const result = require("node:child_process").spawnSync("./python3", args, { input, encoding: "utf8", env: { ...process.env, PATH: `${__dirname}:${process.env.PATH}`, LH_ANDROID_SERVER: __dirname, TMPDIR: __dirname } });
 			if (result.error) throw result.error;
 			console.log(`python3 ${args[0]}: ${Date.now() - started} ms`);
 			return result;
