@@ -18,6 +18,33 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
+  checks:
+    name: Typecheck, tests, lint, and compile the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
+      - run: gradle -p android --no-daemon :app:compileDebugJavaWithJavac
+      - run: npm ci
+      - run: npm run plugins:setup
+      - if: success() || failure()
+        run: npm run typecheck
+      - if: success() || failure()
+        run: npm run lint
+      - if: success() || failure()
+        run: npm test
+
   apk:
     name: Build and test the APK (${{ matrix.abi }})
     runs-on: ubuntu-24.04
@@ -60,11 +87,12 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      # The image and diagram packages exist only for arm64.
+      # The package for PDF pages exists only for arm64.
       - run: |
           mkdir -p "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native"
           cp "$GITHUB_WORKSPACE"/android/app/generated/jniLibs/${{ matrix.abi }}/*.so .
-          unzip -qo "$GITHUB_WORKSPACE"/android/app/generated/assets/server.zip 'node_modules/@napi-rs/*' 'node_modules/@resvg/*'
+          unzip -qo "$GITHUB_WORKSPACE"/android/app/generated/assets/server.zip 'node_modules/@napi-rs/*' 'node_modules/sherpa-onnx-*' 'resvg/*' 'python/*' svg.cjs
+          ln -s liblhnode.so python3
           cp "$GITHUB_WORKSPACE"/android/test/native.cjs .
           tar -cf ../native.tar .
 
@@ -83,7 +111,7 @@ jobs:
           disk-size: 6000M
           script: |
             adb push "$RUNNER_TEMP/native.tar" /data/local/tmp/native.tar
-            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas resvg' || 'sqlite fork' }}; do ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
+            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
             ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
       - uses: actions/upload-artifact@v7
         if: always()
@@ -91,7 +119,8 @@ jobs:
           name: android-smoke-${{ matrix.abi }}
           path: android-smoke
 
-  # A private draft on this repository, never a published release.
+  # A private draft on this repository, never a published release. Each run
+  # replaces the last one of its branch.
   draft:
     name: Save the APK as a draft release
     # Also after a failed test, for its screenshots.
@@ -104,6 +133,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG: android-build-${{ github.ref_name }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -111,4 +141,5 @@ jobs:
       - run: |
           cd out
           zip -qr android-smoke.zip android-smoke-*
-          gh release create "android-build-${{ github.run_number }}" --draft --target "$GITHUB_SHA" --title "Android build ${{ github.run_number }}" --notes "Unsigned test build." learnharness-android-arm64-unsigned/*.apk android-smoke.zip
+          gh release delete "$TAG" --yes || true
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Android build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Unsigned test build." $(ls learnharness-android-arm64-unsigned/*.apk) android-smoke.zip

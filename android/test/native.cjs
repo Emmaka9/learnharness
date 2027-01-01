@@ -21,6 +21,24 @@ const parts = {
 	child() {
 		process.send({ answer: 42, preload: process.env.LD_PRELOAD });
 	},
+	// The server forks while its other threads are working. That hangs under
+	// the emulator's translation of arm64 code, so run it on native code.
+	async forkbusy() {
+		const { Worker } = require("node:worker_threads");
+		const busy = Array.from({ length: 3 }, () => new Worker("for (;;) { const a = []; for (let i = 0; i < 1e4; i++) a.push({ i }); JSON.stringify(a); }", { eval: true }));
+		const reading = setInterval(() => { for (let i = 0; i < 8; i++) require("node:fs").readFile(process.execPath, () => {}); }, 20);
+		let slowest = 0;
+		for (let round = 0; round < 25; round++) {
+			const started = Date.now();
+			const child = require("node:child_process").fork(__filename, ["child"], { env: {}, serialization: "advanced" });
+			await require("node:events").once(child, "message");
+			child.kill();
+			slowest = Math.max(slowest, Date.now() - started);
+		}
+		clearInterval(reading);
+		await Promise.all(busy.map((worker) => worker.terminate()));
+		console.log(`25 forks under load, slowest ${slowest} ms`);
+	},
 	canvas() {
 		const { createCanvas } = require("@napi-rs/canvas");
 		const canvas = createCanvas(40, 40);
@@ -30,10 +48,41 @@ const parts = {
 		assert.deepEqual([...context.getImageData(5, 5, 1, 1).data], [255, 0, 0, 255]);
 		assert.ok(canvas.toBuffer("image/png").subarray(0, 4).equals(PNG));
 	},
-	resvg() {
-		const { Resvg } = require("@resvg/resvg-js");
-		const image = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="15" fill="blue"/></svg>').render().asPng();
-		assert.ok(image.subarray(0, 4).equals(PNG));
+	async svg() {
+		const { renderSvg } = require("./svg.cjs");
+		const draw = (text) => renderSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><text x="5" y="28" font-family="Arial, sans-serif" font-size="20">${text}</text></svg>`, { width: 200, background: "#ffffff" });
+		const empty = await draw("");
+		assert.ok(empty.subarray(0, 4).equals(PNG));
+		const drawn = [];
+		for (const text of ["Light \u2192 sugar", "\u03c0 \u2211 \u222b \u2264", "\u65e5\u672c\u8a9e", "\u0939\u093f"]) {
+			const image = await draw(text);
+			assert.ok(image.length > empty.length + 100, `no glyphs for ${text}`);
+			drawn.push(image.length);
+		}
+		console.log(`text drawn: ${drawn} bytes, empty ${empty.length}`);
+	},
+	python() {
+		const run = (args, input) => {
+			const started = Date.now();
+			const result = require("node:child_process").spawnSync("./python3", args, { input, encoding: "utf8", env: { ...process.env, LH_ANDROID_SERVER: __dirname, TMPDIR: __dirname } });
+			if (result.error) throw result.error;
+			console.log(`python3 ${args[0]}: ${Date.now() - started} ms`);
+			return result;
+		};
+		const nested = run(["-"], "import subprocess, sys\nprint(subprocess.run([sys.executable, '-c', 'print(input()[::-1])'], input='abc', capture_output=True, text=True).stdout)");
+		assert.deepEqual([nested.status, nested.stdout.trim()], [0, "cba"], nested.stderr);
+		const failed = run(["-c", "assert 1 == 2, 'wrong'"]);
+		assert.equal(failed.status, 1);
+		assert.match(failed.stderr, /AssertionError: wrong/);
+		const numpy = run(["-c", "import numpy; print(numpy.arange(6).reshape(2, 3).sum(axis=0))"]);
+		assert.equal(numpy.stdout.trim(), "[3 5 7]", numpy.stderr);
+		const sympy = run(["-c", "import sympy; x = sympy.Symbol('x'); print(sympy.diff(x**3, x))"]);
+		assert.equal(sympy.stdout.trim(), "3*x**2", sympy.stderr);
+	},
+	speech() {
+		const addon = require("sherpa-onnx-node/addon.js");
+		console.log(`sherpa-onnx ${addon.getVersionStr?.() ?? Object.keys(addon).length + " functions"}`);
+		assert.equal(typeof addon.createOfflineRecognizer, "function");
 	},
 };
 const part = process.argv[2];

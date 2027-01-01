@@ -122,7 +122,6 @@ export function ParakeetDictationSettings({ onReadyChange }: { onReadyChange?: (
 		setBusy(true); setError(null);
 		try {
 			const response = await fetch("/api/stt/local/model", { method });
-			if (response.status === 501) throw new Error((await response.json() as { error: string }).error);
 			if (!response.ok) throw new Error("Could not change speech model");
 			const next = await response.json() as LocalSttStatus;
 			if (mounted.current && gen === generation.current) setStatus(next);

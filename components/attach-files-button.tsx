@@ -136,17 +136,18 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 		document.addEventListener("pointerdown", dismissOutside);
 		return () => document.removeEventListener("pointerdown", dismissOutside);
 	}, [open, notice, controller]);
-	/** Android has one picker and no folders to point at, so it skips the menu.
-	 * Only the composer that asked takes the files. */
-	const attachFromAndroid = () => {
+	/** Android copies the choice into the app. Only the composer that asked takes it. */
+	const attachFromAndroid = (folder: boolean) => {
 		const editor = editorRef.current;
 		window.addEventListener(ANDROID_FILES_EVENT, (event) => {
 			const paths = (event as CustomEvent<string[]>).detail;
-			if (paths.length > 0 && editor?.isConnected) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+			if (paths.length > 0 && editor?.isConnected) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: folder ? paths.map((path) => directoryReferencePath(path)) : paths }));
 		}, { once: true, signal: androidRequest() });
-		window.LHAndroid?.attachFiles();
+		if (folder) window.LHAndroid?.attachFolder();
+		else window.LHAndroid?.attachFiles();
 	};
 	const chooseFolder = async () => {
+		if (window.LHAndroid) { setOpen(false); attachFromAndroid(true); return; }
 		if (choosingFolder.current) return;
 		const editor = editorRef.current;
 		const choose = window.lh?.chooseAttachmentFolder;
@@ -178,7 +179,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>
-			<Hint label={desktop ? "Attach files or a folder" : android ? "Attach files" : BROWSER_NOTICE}>
+			<Hint label={desktop || android ? "Attach files or a folder" : BROWSER_NOTICE}>
 				<button
 					ref={buttonRef}
 					type="button"
@@ -187,7 +188,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					aria-haspopup="menu"
 					aria-expanded={open}
 					data-testid="attach-files"
-					onClick={() => { if (android) attachFromAndroid(); else if (desktop) { setNotice(""); setOpen(!open); } }}
+					onClick={() => { if (desktop || android) { setNotice(""); setOpen(!open); } }}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
 					<PaperclipIcon className="size-4" />
@@ -206,7 +207,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 				}}>
 				{open ? <>
 					<button type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
-						onClick={() => { setOpen(false); pickerRef.current?.click(); }}>Files</button>
+						onClick={() => { setOpen(false); if (android) attachFromAndroid(false); else pickerRef.current?.click(); }}>Files</button>
 					<button type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
 						onClick={() => { void chooseFolder(); }}>Folder</button>
 				</> : notice}

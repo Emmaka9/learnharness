@@ -7,12 +7,22 @@
 // they are in a normal `node` executable. Android's linker offers them only
 // the executable's own symbols and those of preloaded libraries, so this
 // starts itself once more with Node.js preloaded.
+//
+// Called as python3 (ServerService links that name to it), it runs Python,
+// which is a Node.js program here: android/server/python/run.cjs.
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include <string>
+#include <vector>
+
+static bool called_python(const char* name) {
+	const char* slash = strrchr(name, '/');
+	return strncmp(slash ? slash + 1 : name, "python", 6) == 0;
+}
 
 int main(int argc, char* argv[]) {
 	using Start = int (*)(int, char*[]);
@@ -21,7 +31,19 @@ int main(int argc, char* argv[]) {
 		// Only for this process, not for programs it starts.
 		unsetenv("LD_PRELOAD");
 		unsetenv("LH_NODE_PRELOADED");
-		return start(argc, argv);
+		if (!called_python(argv[0])) return start(argc, argv);
+		const char* server = getenv("LH_ANDROID_SERVER");
+		static std::string runner = std::string(server ? server : "/data/data/ai.learnharness.android/no_backup/server") + "/python/run.cjs";
+		// Node.js expects its arguments side by side in memory.
+		std::string joined("node");
+		joined += '\0';
+		joined += runner + '\0';
+		for (int i = 1; i < argc; i++) joined += std::string(argv[i]) + '\0';
+		std::vector<char*> arguments;
+		for (size_t at = 0; at < joined.size(); at += strlen(&joined[at]) + 1) arguments.push_back(&joined[at]);
+		int count = static_cast<int>(arguments.size());
+		arguments.push_back(nullptr);
+		return start(count, arguments.data());
 	}
 	if (getenv("LH_NODE_PRELOADED")) {
 		fputs("libnode.so could not be loaded\n", stderr);

@@ -4,6 +4,8 @@
 	<uses-permission android:name="android.permission.INTERNET" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+	<!-- Held only while a reply or job runs, so the screen can turn off. -->
+	<uses-permission android:name="android.permission.WAKE_LOCK" />
 	<!-- Dictation only. Asked for the first time it is used. -->
 	<uses-permission android:name="android.permission.RECORD_AUDIO" />
 	<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -38,5 +40,11 @@
 				android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
 				android:value="Runs the app's own local server so a lesson being written is not cut off when the screen turns off." />
 		</service>
+
+		<!-- Runs model-written demos to test them, apart from everything else. -->
+		<service
+			android:name=".DemoService"
+			android:exported="false"
+			android:process=":demo" />
 	</application>
 </manifest>

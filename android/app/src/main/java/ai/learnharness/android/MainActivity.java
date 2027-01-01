@@ -3,6 +3,7 @@ package ai.learnharness.android;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -16,6 +17,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
@@ -45,7 +47,6 @@ import android.widget.Toast;
 
 import org.json.JSONArray;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -53,6 +54,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -62,13 +64,15 @@ public class MainActivity extends Activity implements ServerService.Listener {
 	private static final int PICK_ATTACHMENT = 2;
 	private static final int SAVE_FILE = 3;
 	private static final int ASK_MICROPHONE = 4;
+	private static final int PICK_FOLDER = 5;
+	private static final int PICK_EXPORT = 6;
 
 	/** Asks the page what Back should do: close a dialog, close a panel, or neither. */
 	private static final String BACK =
 		"(() => { if (document.querySelector('[role=dialog],[role=menu]')) return 'escape';"
 		+ " return window.dispatchEvent(new Event('lh:android-back', { cancelable: true })) ? 'none' : 'handled'; })()";
 
-	private interface Source { InputStream open() throws IOException; }
+	private interface Source { void writeTo(OutputStream out) throws IOException; }
 
 	private FrameLayout root;
 	private WebView web;
@@ -77,10 +81,14 @@ public class MainActivity extends Activity implements ServerService.Listener {
 	private ValueCallback<Uri[]> upload;
 	private Source saving;
 	private PermissionRequest microphone;
+	/** Where the person was, for when the page has to be made again. */
+	private String place = "/";
+	private View notice;
 
 	@Override
 	protected void onCreate(Bundle state) {
 		super.onCreate(state);
+		if (state != null) place = state.getString("place", "/");
 		if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
 		root = new FrameLayout(this);
 		setContentView(root);
@@ -98,6 +106,13 @@ public class MainActivity extends Activity implements ServerService.Listener {
 	}
 
 	@Override
+	protected void onSaveInstanceState(Bundle state) {
+		super.onSaveInstanceState(state);
+		remember();
+		state.putString("place", place);
+	}
+
+	@Override
 	protected void onDestroy() {
 		if (ServerService.listener == this) ServerService.listener = null;
 		if (web != null) web.destroy();
@@ -108,8 +123,15 @@ public class MainActivity extends Activity implements ServerService.Listener {
 
 	@Override
 	public void onServerChanged() {
+		if (notice != null) root.removeView(notice);
+		notice = null;
 		switch (ServerService.phase) {
 			case READY: showPage(); break;
+			case RESTARTING:
+				// The page reconnects by itself. Keep it, with what is typed in it.
+				if (web != null) showNotice(R.string.restarting);
+				else showProgress(R.string.restarting);
+				break;
 			case UNPACKING: showProgress(R.string.unpacking); break;
 			case STARTING: showProgress(R.string.starting); break;
 			case STOPPED: showProblem(R.string.stopped, null); break;
@@ -130,10 +152,23 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		web.requestFocus();
 		WebView page = web;
 		CookieManager.getInstance().setCookie(origin, "lh-access=" + secret + "; Path=/; HttpOnly; SameSite=Strict",
-			done -> { if (web == page) page.loadUrl(origin + "/"); });
+			done -> { if (web == page) page.loadUrl(origin + place); });
+	}
+
+	private void remember() {
+		String url = web == null ? null : web.getUrl();
+		if (url != null && url.startsWith(shownOrigin + "/")) place = url.substring(shownOrigin.length());
+	}
+
+	private void showNotice(int message) {
+		TextView view = text(getString(message));
+		view.setBackgroundColor(getColor(R.color.background));
+		notice = view;
+		root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 	}
 
 	private void clear() {
+		remember();
 		root.removeAllViews();
 		if (web != null) web.destroy();
 		web = null;
@@ -226,7 +261,9 @@ public class MainActivity extends Activity implements ServerService.Listener {
 				openOutside(uri);
 				return;
 			}
-			save(URLUtil.guessFileName(url, disposition, type), type, () -> openOwn(url));
+			save(URLUtil.guessFileName(url, disposition, type), type, out -> {
+				try (InputStream in = openOwn(url)) { copy(in, out); }
+			});
 		});
 		return view;
 	}
@@ -308,9 +345,27 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		}
 
 		@JavascriptInterface
+		public void attachFolder() {
+			runOnUiThread(() -> startForFile(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
+		}
+
+		@JavascriptInterface
+		public void exportRecords() {
+			runOnUiThread(() -> {
+				if (ServerService.busy) toast(R.string.wait_for_work);
+				else save("LearnHarness " + LocalDate.now() + ".zip", "application/zip", out -> Records.export(MainActivity.this, out));
+			});
+		}
+
+		@JavascriptInterface
+		public void restoreRecords() {
+			runOnUiThread(() -> pick(PICK_EXPORT, false));
+		}
+
+		@JavascriptInterface
 		public void saveFile(String name, String type, String base64) {
 			byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
-			runOnUiThread(() -> save(name, type, () -> new ByteArrayInputStream(bytes)));
+			runOnUiThread(() -> save(name, type, out -> out.write(bytes)));
 		}
 
 		@JavascriptInterface
@@ -365,7 +420,11 @@ public class MainActivity extends Activity implements ServerService.Listener {
 			upload.onReceiveValue(chosen.isEmpty() ? null : chosen.toArray(new Uri[0]));
 			upload = null;
 		} else if (code == PICK_ATTACHMENT && !chosen.isEmpty()) {
-			new Thread(() -> attach(chosen), "attach").start();
+			new Thread(() -> attach(chosen, false), "attach").start();
+		} else if (code == PICK_FOLDER && !chosen.isEmpty()) {
+			new Thread(() -> attach(chosen, true), "attach").start();
+		} else if (code == PICK_EXPORT && !chosen.isEmpty()) {
+			confirmRestore(chosen.get(0));
 		} else if (code == SAVE_FILE) {
 			Source source = saving;
 			saving = null;
@@ -382,8 +441,9 @@ public class MainActivity extends Activity implements ServerService.Listener {
 	}
 
 	private void write(Source source, Uri target) {
-		try (InputStream in = source.open(); OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
-			copy(in, out);
+		try (OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+			if (out == null) throw new IOException("The file could not be opened");
+			source.writeTo(out);
 			toast(R.string.saved);
 		} catch (IOException | RuntimeException problem) {
 			Log.e(ServerService.TAG, "Could not save", problem);
@@ -391,23 +451,53 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		}
 	}
 
+	private void confirmRestore(Uri export) {
+		new AlertDialog.Builder(this)
+			.setTitle(R.string.restore_title)
+			.setMessage(R.string.restore_message)
+			.setNegativeButton(android.R.string.cancel, null)
+			.setPositiveButton(R.string.restore_confirm, (dialog, which) -> {
+				if (ServerService.busy) toast(R.string.wait_for_work);
+				else new Thread(() -> restore(export), "restore").start();
+			})
+			.show();
+	}
+
+	private void restore(Uri export) {
+		try (InputStream in = getContentResolver().openInputStream(export)) {
+			Records.stage(this, in);
+		} catch (Records.TooNew newer) {
+			toast(R.string.restore_too_new);
+			return;
+		} catch (Exception problem) {
+			Log.e(ServerService.TAG, "Could not restore", problem);
+			toast(R.string.restore_failed);
+			return;
+		}
+		runOnUiThread(() -> {
+			clear();
+			place = "/"; // the lesson on screen may not be in the export
+			ServerService.restore(this);
+		});
+	}
+
 	/** The teacher reads files by path, so copy the chosen ones to where the server can. */
-	private void attach(List<Uri> chosen) {
+	private void attach(List<Uri> chosen, boolean folders) {
+		toast(R.string.attaching);
 		JSONArray paths = new JSONArray();
 		for (Uri uri : chosen) {
+			File copy = null;
 			try {
-				File folder = new File(getFilesDir(), "home/Attachments");
-				folder.mkdirs();
-				File file = unused(folder, displayName(uri));
-				try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(file)) {
-					copy(in, out);
-				} catch (IOException | RuntimeException problem) {
-					file.delete();
-					throw problem;
-				}
-				paths.put(file.getPath());
+				File place = new File(getFilesDir(), "home/Attachments");
+				place.mkdirs();
+				Uri document = folders ? DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)) : uri;
+				copy = unused(place, displayName(document));
+				if (folders) copyFolder(uri, DocumentsContract.getTreeDocumentId(uri), copy);
+				else copyFile(uri, copy);
+				paths.put(copy.getPath());
 			} catch (IOException | RuntimeException problem) {
 				Log.e(ServerService.TAG, "Could not attach", problem);
+				if (copy != null) delete(copy);
 				toast(R.string.attach_failed);
 			}
 		}
@@ -416,11 +506,40 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		});
 	}
 
+	private void copyFile(Uri from, File to) throws IOException {
+		try (InputStream in = getContentResolver().openInputStream(from); OutputStream out = new FileOutputStream(to)) {
+			copy(in, out);
+		}
+	}
+
+	private void copyFolder(Uri tree, String id, File to) throws IOException {
+		if (!to.mkdirs()) throw new IOException("Could not create " + to);
+		String[] columns = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_DISPLAY_NAME };
+		try (Cursor entries = getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), columns, null, null, null)) {
+			if (entries == null) throw new IOException("The folder could not be read");
+			while (entries.moveToNext()) {
+				File file = unused(to, safeName(entries.getString(2)));
+				if (DocumentsContract.Document.MIME_TYPE_DIR.equals(entries.getString(1))) copyFolder(tree, entries.getString(0), file);
+				else copyFile(DocumentsContract.buildDocumentUriUsingTree(tree, entries.getString(0)), file);
+			}
+		}
+	}
+
+	private static void delete(File file) {
+		File[] children = file.listFiles();
+		if (children != null) for (File child : children) delete(child);
+		file.delete();
+	}
+
 	private String displayName(Uri uri) {
 		String name = null;
 		try (Cursor cursor = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
 			if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
 		}
+		return safeName(name);
+	}
+
+	private static String safeName(String name) {
 		// Another app chose this name: keep it to one harmless path segment.
 		name = name == null ? "" : name.replaceAll("[/\\\\\\p{Cntrl}\"'`]", "_").replaceAll("^\\.+", "");
 		if (name.length() > 100) name = name.substring(name.length() - 100);

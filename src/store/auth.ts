@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { AUTH_FILE } from "../../config.ts";
 import type { AuthStore } from "../core/ports.ts";
+import { androidShell } from "../core/android-shell.ts";
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { CUSTOM_AUTH_BINDING, parseCustomAuthBinding, type CustomAuthBinding } from "../core/custom-provider-auth.ts";
 import { writeFileAtomicSync } from "./atomic-write.ts";
@@ -72,7 +73,8 @@ function readStoredMap(): Record<string, unknown> {
 		throw new AuthStorageError();
 	}
 	let raw: unknown;
-	try { raw = JSON.parse(text); } catch { throw new AuthStorageError(); }
+	const shell = androidShell(); // on a phone the record is encrypted
+	try { raw = JSON.parse(shell ? shell.open(text) : text); } catch { throw new AuthStorageError(); }
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new AuthStorageError();
 	return raw as Record<string, unknown>;
 }
@@ -111,7 +113,8 @@ export function readStoredAuthPresence(ids: readonly string[]): boolean | null {
 function writeMap(map: Record<string, unknown>): void {
 	try {
 		fs.mkdirSync(path.dirname(AUTH_FILE), { recursive: true });
-		writeFileAtomicSync(AUTH_FILE, `${JSON.stringify(map, null, "\t")}\n`, { mode: 0o600 });
+		const text = `${JSON.stringify(map, null, "\t")}\n`;
+		writeFileAtomicSync(AUTH_FILE, androidShell()?.seal(text) ?? text, { mode: 0o600 });
 	} catch (error) {
 		throw new AuthStorageError((error as NodeJS.ErrnoException).code);
 	}

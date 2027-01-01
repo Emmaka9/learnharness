@@ -2,6 +2,12 @@
 export interface AndroidBridge {
 	/** Android's file picker. Copies the choice into the app, then sends ANDROID_FILES_EVENT. */
 	attachFiles(): void;
+	/** The same for a whole folder. */
+	attachFolder(): void;
+	/** Save all learning records as one file, through Android's save dialog. */
+	exportRecords(): void;
+	/** Pick such a file, confirm, and put its records in place of the current ones. */
+	restoreRecords(): void;
 	/** Android's save dialog. A WebView cannot download blob: URLs itself. */
 	saveFile(name: string, type: string, base64: string): void;
 	setAppearance(dark: boolean, background: string): void;
@@ -10,7 +16,7 @@ declare global {
 	interface Window { LHAndroid?: AndroidBridge }
 }
 
-/** `detail`: the attached files' paths on the phone. */
+/** `detail`: the paths of the attached files, or folder, on the phone. */
 export const ANDROID_FILES_EVENT = "lh:android-files";
 
 /** Save a blob on click: a download, or Android's save dialog in the app. */

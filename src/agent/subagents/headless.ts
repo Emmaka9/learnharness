@@ -1,9 +1,11 @@
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pdfWasmDir, standardFontsDir } from "./pdf-ops";
+import { androidShell, type AndroidShell } from "../../core/android-shell";
 import { svgImageSource } from "../../../lib/svg-image-source";
 
 /**
@@ -124,9 +126,8 @@ export function resolveChromeExecutablePath(): string | null {
 	return null;
 }
 
-const NO_CHROME_MESSAGE = process.platform === "android"
-	? "Interactive demos cannot be made in the Android app: they must be tested in a separate browser, which a phone cannot provide. Explain with text, math or a diagram instead."
-	: "No render engine available: the app's own browser helper failed to start and no system Chrome/Chromium was found. " +
+const NO_CHROME_MESSAGE =
+	"No render engine available: the app's own browser helper failed to start and no system Chrome/Chromium was found. " +
 	"Install Google Chrome or set CHROME_PATH to a Chrome executable. " +
 	"(Verification is mandatory — demos are never delivered untested.)";
 
@@ -366,7 +367,29 @@ export async function loadIsolatedPage(page: IsolatedPage, html: string): Promis
 
 // ─── Demo execution ──────────────────────────────────────────────────────────
 
+/** The Android app runs the document in a hidden WebView, in a process of its
+ * own and under the same isolation (DemoService.kt). It writes the result
+ * next to the document, since a probe can return any amount of data. */
+let androidDemos: Promise<unknown> = Promise.resolve();
+async function runDemoOnAndroid(shell: AndroidShell, html: string, { settleMs = 2000, probe }: RunDemoOptions): Promise<DemoRunResult> {
+	const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "lh-demo-"));
+	try {
+		const file = path.join(directory, "demo.html");
+		await fs.promises.writeFile(file, html);
+		await shell.call("demo.run", { file, settleMs, probe }, settleMs + 75_000);
+		return JSON.parse(await fs.promises.readFile(`${file}.json`, "utf8")) as DemoRunResult;
+	} finally {
+		await fs.promises.rm(directory, { recursive: true, force: true });
+	}
+}
+
 async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
+	const shell = androidShell();
+	if (shell) {
+		const run = androidDemos.then(() => runDemoOnAndroid(shell, html, opts));
+		androidDemos = run.catch(() => {});
+		return run;
+	}
 	return withBrowserPage(page => runDemoOnPage(page, html, opts));
 }
 
@@ -508,11 +531,15 @@ async function renderSvg(svg: string, opts: RenderSvgOptions = {}): Promise<Buff
 	// Native errors propagate to the existing visual-maker revision/failure
 	// handling, never executable browser markup or a system Chrome fallback.
 	const { width } = svgViewport(svg, opts);
+	const source = opts.nativeOnly ? svg : svgImageSource(svg);
+	const background = "#ffffff";
+	const shell = androidShell();
+	if (shell) return providerSafePng(await shell.renderSvg(source, { width, background }));
 	const { Resvg } = await import("@resvg/resvg-js");
-	const resvg = new Resvg(opts.nativeOnly ? svg : svgImageSource(svg), {
+	const resvg = new Resvg(source, {
 		fitTo: { mode: "width", value: width },
 		font: { loadSystemFonts: true },
-		background: "#ffffff",
+		background,
 	});
 	return providerSafePng(resvg.render().asPng());
 }
@@ -679,10 +706,10 @@ export const realHeadless: HeadlessApi = {
 	available() {
 		// The helper binary exists by construction in the packaged app; in dev
 		// it resolves via the electron package. System Chrome widens coverage.
-		return browserServiceBinary() !== null || resolveChromeExecutablePath() !== null;
+		return androidShell() !== undefined || browserServiceBinary() !== null || resolveChromeExecutablePath() !== null;
 	},
 	unavailableReason() {
-		return browserServiceBinary() === null && resolveChromeExecutablePath() === null ? NO_CHROME_MESSAGE : null;
+		return !androidShell() && browserServiceBinary() === null && resolveChromeExecutablePath() === null ? NO_CHROME_MESSAGE : null;
 	},
 	runDemo,
 	renderSvg,

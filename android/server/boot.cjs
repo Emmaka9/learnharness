@@ -5,6 +5,7 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { connect } = require("./shell.cjs");
 
 const port = Number(process.env.PORT);
 const secret = Buffer.from(process.env.LH_ACCESS_COOKIE_SECRET ?? "");
@@ -13,7 +14,6 @@ if (secret.length < 64) throw new Error("LH_ACCESS_COOKIE_SECRET is missing");
 
 // The app keeps our stdin open for as long as it lives. When Android kills it,
 // this closes, and the server must not outlive it.
-process.stdin.resume();
 process.stdin.on("end", () => process.exit(0));
 process.stdin.on("error", () => process.exit(0));
 
@@ -51,7 +51,10 @@ net.Server.prototype.listen = function (...args) {
 	return listen.apply(this, args);
 };
 
-import(pathToFileURL(path.join(__dirname, "server.js")).href).catch((error) => {
+connect(process.stdin, process.stdout).then((shell) => {
+	globalThis.__lhAndroid = shell; // src/core/android-shell.ts
+	return import(pathToFileURL(path.join(__dirname, "server.js")).href);
+}).catch((error) => {
 	console.error(error);
 	process.exit(1);
 });
