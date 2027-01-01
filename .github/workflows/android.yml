@@ -97,10 +97,19 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native"
           cp "$GITHUB_WORKSPACE"/android/app/generated/jniLibs/${{ matrix.abi }}/*.so .
-          unzip -qo "$GITHUB_WORKSPACE"/android/app/generated/assets/server.zip 'node_modules/@napi-rs/*' 'node_modules/sherpa-onnx-*' 'resvg/*' 'python/*' svg.cjs
+          unzip -qo "$GITHUB_WORKSPACE"/android/app/generated/assets/server.zip 'node_modules/@napi-rs/*' 'node_modules/sherpa-onnx-*' 'resvg/*' 'python/*' svg.cjs 'src/server/local-stt/*'
           ln -s liblhnode.so python3
           cp "$GITHUB_WORKSPACE"/android/test/native.cjs .
           tar -cf ../native.tar .
+      # On-device dictation with the model the app downloads.
+      - if: matrix.abi == 'x86_64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/model" && cd "$RUNNER_TEMP/model"
+          for file in tokens.txt decoder.int8.onnx joiner.int8.onnx encoder.int8.onnx; do curl -sSfLO "$MODEL/$file"; done
+          curl -sSfL -o speech.wav "$MODEL/test_wavs/en.wav"
+          ls -l
+        env:
+          MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8
 
       - name: Allow hardware acceleration
         run: |
@@ -118,6 +127,7 @@ jobs:
           script: |
             adb push "$RUNNER_TEMP/native.tar" /data/local/tmp/native.tar
             adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
+            ${{ matrix.abi == 'x86_64' && 'adb push "$RUNNER_TEMP/model" /data/local/tmp/native/ && adb shell "cd /data/local/tmp/native && ./liblhnode.so native.cjs dictation 2>&1 || echo DICTATION-FAILED; rm -rf model"' || 'true' }}
             ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}LH_SMOKE_UPDATE=android/app/build/outputs/apk/debug/app-debug.apk node scripts/smoke-android.mjs "$RUNNER_TEMP/first.apk" android-smoke
       - uses: actions/upload-artifact@v7
         if: always()

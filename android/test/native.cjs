@@ -84,6 +84,27 @@ const parts = {
 		console.log(`sherpa-onnx ${addon.getVersionStr?.() ?? Object.keys(addon).length + " functions"}`);
 		assert.equal(typeof addon.createOfflineRecognizer, "function");
 	},
+	// The server's own speech worker, with the real model (670 MB) and a recording.
+	async dictation() {
+		const fs = require("node:fs");
+		const wav = fs.readFileSync("model/speech.wav");
+		const rate = wav.readUInt32LE(24);
+		assert.deepEqual([wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt16LE(34)], [1, 1, 16], "16-bit mono is expected");
+		const data = wav.indexOf("data") + 8;
+		const count = Math.floor((wav.length - data) / 2);
+		const pcm = Buffer.alloc(Math.floor((count * 16000) / rate) * 2);
+		for (let i = 0; i < pcm.length / 2; i++) pcm.writeInt16LE(wav.readInt16LE(data + Math.floor((i * rate) / 16000) * 2), i * 2);
+		const child = require("node:child_process").fork("./src/server/local-stt/worker.cjs", [], { env: {}, serialization: "advanced" });
+		for (const round of ["first", "second"]) {
+			const started = Date.now();
+			child.send({ id: 1, type: "transcribe", dir: `${__dirname}/model`, pcm: new Uint8Array(pcm) });
+			const [answer] = await require("node:events").once(child, "message");
+			assert.ok(answer.text?.split(" ").length > 3, JSON.stringify(answer));
+			const memory = Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${child.pid}/status`, "utf8"))[1]) / 1024;
+			console.log(`${round} clip, ${(pcm.length / 32000).toFixed(1)} s of speech: ${Date.now() - started} ms, ${memory.toFixed(0)} MB: ${answer.text}`);
+		}
+		child.kill();
+	},
 };
 const part = process.argv[2];
 (async () => parts[part]())().then(() => {

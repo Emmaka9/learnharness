@@ -9,6 +9,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -139,7 +140,22 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		}
 	}
 
+	/** The page needs a WebView from 2023 or newer. Android updates it like an app. */
+	private static boolean webViewTooOld() {
+		PackageInfo info = WebView.getCurrentWebViewPackage();
+		if (info == null) return false;
+		try {
+			return Integer.parseInt(info.versionName.split("\\.")[0]) < 111;
+		} catch (NumberFormatException other) {
+			return false;
+		}
+	}
+
 	private void showPage() {
+		if (webViewTooOld()) {
+			showProblem(R.string.old_webview, null);
+			return;
+		}
 		String origin = ServerService.origin;
 		String secret = ServerService.secret;
 		if (web != null && origin.equals(shownOrigin) && secret.equals(shownSecret)) return;

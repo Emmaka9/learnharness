@@ -9,6 +9,7 @@
 	<string name="restarting">Starting again…</string>
 	<string name="stopped">LearnHarness is stopped.</string>
 	<string name="failed">LearnHarness stopped working.</string>
+	<string name="old_webview">Android System WebView on this phone is too old. Update it in the Play Store, then open LearnHarness again.</string>
 	<string name="retry">Start again</string>
 	<string name="copy">Copy details</string>
 	<string name="saved">Saved</string>
