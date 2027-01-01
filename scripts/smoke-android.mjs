@@ -154,14 +154,15 @@ function page(fn, ...args) {
 }
 const shown = (text, seconds) => until(`"${text}" on screen`, () => page((value) => document.body.innerText.includes(value), text), seconds);
 
-/** Tap what Android itself shows: its file picker and dialogs. */
+/** Where Android's own screens, such as its file picker, show a text. */
+function onScreen(text) {
+	shell("uiautomator dump /sdcard/ui.xml");
+	const nodes = shell("cat /sdcard/ui.xml").match(/<node [^>]*>/g) ?? [];
+	const node = nodes.find((entry) => new RegExp(`(text|content-desc)="(${text})"`, "i").test(entry));
+	return node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+}
 async function tap(text, seconds = 30) {
-	const bounds = await until(`"${text}" in Android's own screens`, () => {
-		shell("uiautomator dump /sdcard/ui.xml");
-		const nodes = shell("cat /sdcard/ui.xml").match(/<node [^>]*>/g) ?? [];
-		const node = nodes.find((entry) => new RegExp(`(text|content-desc)="(${text})"`, "i").test(entry));
-		return node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-	}, seconds);
+	const bounds = await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds);
 	const [left, top, right, bottom] = bounds.slice(1).map(Number);
 	shell(`input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`);
 }
@@ -260,6 +261,24 @@ try {
 	await until("Back to close the drawer", () => page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width === 0));
 	assert.equal(await page(() => location.pathname), chat);
 	pass("Back closes the drawer and stays in the lesson");
+
+	// A folder with a file in a folder, chosen in Android's own picker.
+	shell("mkdir -p /sdcard/Download/Notes/deep && echo one > /sdcard/Download/Notes/a.txt && echo two > /sdcard/Download/Notes/deep/b.txt");
+	await page((field) => document.querySelector(field).focus(), composer);
+	await page(() => document.querySelector('[data-testid="attach-files"]').click());
+	await page(() => [...document.querySelectorAll('[data-testid="attachment-popup"] button')].find((button) => button.textContent === "Folder").click());
+	await delay(3000);
+	if (!onScreen("Notes")) {
+		await tap("Show roots");
+		await tap("Downloads");
+	}
+	await tap("Notes");
+	await tap("Use this folder");
+	await tap("Allow");
+	await until("the folder in the message", async () => (await page((field) => document.querySelector(field).innerHTML, composer)).includes("Notes"));
+	screenshot("folder");
+	assert.equal(inApp("cat files/home/Attachments/Notes/a.txt files/home/Attachments/Notes/deep/b.txt").replace(/\s+/g, " "), "one two");
+	pass("a folder is attached with everything in it");
 
 	await newLesson("show a demo");
 	const ran = () => requests.filter((body) => body.tools?.some((tool) => tool.function?.name === "run_demo")).at(-1)?.messages.filter((message) => message.role === "tool").map((message) => textOf(message.content)) ?? [];
@@ -385,10 +404,7 @@ try {
 		await crash();
 		if (time < 4) await until("the server to come back", () => serverPids().length === 1 && page(async () => (await fetch("/api/chats")).ok), 60);
 	}
-	await until("the failure screen", () => {
-		shell("uiautomator dump /sdcard/ui.xml");
-		return /Start again/i.test(shell("cat /sdcard/ui.xml"));
-	}, 60);
+	await until("the failure screen", () => onScreen("Start again"), 60);
 	screenshot("server-crashed");
 	pass("repeated server crashes show a message and a way to start again");
 	console.log("All Android checks passed.");
@@ -398,7 +414,15 @@ try {
 	process.exitCode = 1;
 } finally {
 	quiet(() => fs.writeFileSync(path.join(shots, "logcat.txt"), adb("logcat", "-d", "-v", "time")));
-	if (process.exitCode) console.error(quiet(() => adb("logcat", "-d", "-s", "LearnHarness:*", "AndroidRuntime:E", "chromium:E", "linker:*")).split("\n").slice(-80).join("\n"));
+	if (process.exitCode) {
+		console.error("The last model requests:");
+		for (const { messages, tools = [] } of requests.slice(-8)) {
+			const last = messages.at(-1);
+			console.error(`   ${messages.length} messages, tools ${tools.map((tool) => tool.function?.name).join(" ").slice(0, 120)}; last ${last.role}: ${textOf(last.content).replace(/\s+/g, " ").slice(-300)}`);
+		}
+		console.error(quiet(() => adb("logcat", "-d", "-v", "time")).split("\n")
+			.filter((line) => /learnharness|cr_|chromium|AndroidRuntime/i.test(line) && !/simple_(file|index)|ui\.xml|uiautomator/.test(line)).slice(-100).map((line) => line.slice(0, 300)).join("\n"));
+	}
 	socket?.close();
 	model.closeAllConnections();
 	model.close();
