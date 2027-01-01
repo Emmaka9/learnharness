@@ -44,10 +44,7 @@ function uncover() {
 async function until(what, check, seconds = 60) {
 	const deadline = Date.now() + seconds * (translated ? 4000 : 1000);
 	for (let last; ; await delay(500)) {
-		// While a page is being replaced, its debugger can lose an answer. Ask again
-		// well before the deadline, which a page that is really stuck still misses.
-		const slow = delay(translated ? 20_000 : 5000).then(() => { throw new Error("no answer yet"); });
-		try { const value = await Promise.race([check(), slow]); if (value) return value; } catch (error) { last = error; }
+		try { const value = await check(); if (value) return value; } catch (error) { last = error; }
 		quiet(uncover);
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 	}
@@ -270,6 +267,9 @@ function explain(error) {
 		const last = messages.at(-1);
 		console.error(`   ${messages.length} messages, ${tools.length} tools; last ${last.role}: ${textOf(last.content).replace(/\s+/g, " ").slice(-200)}`);
 	}
+	// A page whose process crashed no longer answers, which looks like a slow one.
+	const crash = quiet(() => adb("logcat", "-d", "-b", "crash", "-v", "raw")).trim();
+	if (crash) console.error(`The last crash:\n${crash.slice(crash.lastIndexOf("*** ***")).split("\n").slice(0, 50).map((line) => line.slice(0, 200)).join("\n")}`);
 	console.error(quiet(() => adb("logcat", "-d", "-v", "time")).split("\n")
 		.filter((line) => /LearnHarness|:demo|cr_|chromium|E.AndroidRuntime/.test(line) && !/simple_(file|index)/.test(line)).slice(-60).map((line) => line.slice(0, 300)).join("\n"));
 }
