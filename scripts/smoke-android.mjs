@@ -26,10 +26,25 @@ const shell = (command) => adb("shell", command).trim();
 const quiet = (run) => { try { return run(); } catch { return ""; } };
 // Set when the emulator translates another processor's code, which is far slower.
 const translated = !!process.env.LH_SMOKE_TRANSLATED;
+/** The window in front, as Android names it. */
+const front = () => shell("dumpsys window").match(/mCurrentFocus=Window\{.*/g)?.join("\n") ?? "";
+let looked = 0;
+/** On a busy emulator Android's own home screen can freeze, and a message about
+ *  it then covers this app. Press its Wait, but never hide this app's own. */
+function uncover() {
+	if (Date.now() - looked < 5000) return;
+	looked = Date.now();
+	const frozen = front().match(/Application Not Responding: ([\w.]+)/)?.[1];
+	if (!frozen || frozen === APP) return;
+	console.log(`   ${frozen} froze; waiting for it`);
+	const bounds = onScreen("Wait");
+	if (bounds) tapAt(bounds);
+}
 async function until(what, check, seconds = 60) {
 	const deadline = Date.now() + seconds * (translated ? 4000 : 1000);
 	for (let last; ; await delay(500)) {
 		try { const value = await check(); if (value) return value; } catch (error) { last = error; }
+		quiet(uncover);
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 	}
 }
@@ -171,7 +186,9 @@ function onScreen(text) {
 	return node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
 }
 async function tap(text, seconds = 30) {
-	const bounds = await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds);
+	tapAt(await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds));
+}
+function tapAt(bounds) {
 	const [left, top, right, bottom] = bounds.slice(1).map(Number);
 	shell(`input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`);
 }
@@ -188,6 +205,7 @@ const composer = '[data-testid="composer"] [data-file-path-input]';
 const typed = () => page((field) => document.querySelector(field).innerText.replace(/\s+/g, " ").trim(), composer);
 async function type(text) {
 	// As a connected keyboard would, without touching the screen first.
+	await until("the app in front", () => front().includes(`${APP}/`), 30);
 	await page((field) => {
 		const root = document.querySelector(field), start = performance.now();
 		window.typing = [`focused ${document.hasFocus()} ${document.activeElement === root}`];
@@ -261,9 +279,6 @@ try {
 	adb("reverse", `tcp:${modelPort}`, `tcp:${modelPort}`);
 	quiet(() => adb("logcat", "-c"));
 
-	// On a busy emulator Android's own home screen can freeze, and a message
-	// about it then covers this app. If this app freezes, the checks fail anyway.
-	shell("settings put global hide_error_dialogs 1");
 	// A busy emulator releases the test's keys late, and Android then repeats
 	// them as if they were held down.
 	shell("settings put secure key_repeat_enabled 0; settings put secure key_repeat_timeout 10000");
