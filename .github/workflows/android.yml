@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -73,7 +73,13 @@ jobs:
       - run: node scripts/build-server.mjs
 
       - run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" node scripts/build-android.mjs --abis ${{ matrix.abi }}
+      - run: |
+          gradle -p android --no-daemon assembleDebug
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/first.apk"
+      # The same app as a newer build, to test an update.
       - run: gradle -p android --no-daemon assembleDebug
+        env:
+          LH_ANDROID_BUILD: "1"
 
       # The phone build. Unsigned: the signing key is not in this repository.
       - if: matrix.abi == 'arm64-v8a'
@@ -108,11 +114,11 @@ jobs:
           arch: x86_64
           profile: pixel_7
           ram-size: 4096M
-          disk-size: 6000M
+          disk-size: 8000M
           script: |
             adb push "$RUNNER_TEMP/native.tar" /data/local/tmp/native.tar
             adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
-            ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
+            ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}LH_SMOKE_UPDATE=android/app/build/outputs/apk/debug/app-debug.apk node scripts/smoke-android.mjs "$RUNNER_TEMP/first.apk" android-smoke
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -140,6 +146,6 @@ jobs:
           path: out
       - run: |
           cd out
-          zip -qr android-smoke.zip android-smoke-*
+          zip -qr android-smoke.zip android-smoke-* || echo none > android-smoke.zip
           gh release delete "$TAG" --yes || true
           gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Android build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Unsigned test build." $(ls learnharness-android-arm64-unsigned/*.apk) android-smoke.zip

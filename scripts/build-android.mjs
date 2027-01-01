@@ -119,7 +119,7 @@ async function buildSpeech(server, work) {
 	const git = (...args) => execFileSync("git", ["-C", source, ...args], { stdio: "inherit" });
 	fs.mkdirSync(source);
 	git("init", "-q");
-	git("sparse-checkout", "set", SHERPA.wrapper);
+	git("sparse-checkout", "set", SHERPA.wrapper, "sherpa-onnx/c-api"); // its header is a link to there
 	git("fetch", "-q", "--depth", "1", "--filter=blob:none", SHERPA.repository, SHERPA.commit);
 	git("checkout", "-q", "FETCH_HEAD");
 	const wrapper = path.join(source, SHERPA.wrapper);
