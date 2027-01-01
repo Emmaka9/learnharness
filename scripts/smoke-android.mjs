@@ -192,7 +192,7 @@ async function type(text) {
 		const root = document.querySelector(field), start = performance.now();
 		window.typing = [`focused ${document.hasFocus()} ${document.activeElement === root}`];
 		for (const type of ["focus", "blur", "keydown", "beforeinput", "input", "compositionstart", "compositionend"]) {
-			document.addEventListener(type, (event) => window.typing.push(`${Math.round(performance.now() - start)} ${type} ${event.key ?? event.data ?? ""}${root.isConnected ? "" : " (replaced)"}`), true);
+			document.addEventListener(type, (event) => window.typing.push(`${Math.round(performance.now() - start)} ${type} ${event.key ?? event.data ?? ""}${event.repeat ? " (repeat)" : ""}${root.isConnected ? "" : " (replaced)"}`), true);
 		}
 		root.focus();
 	}, composer);
@@ -260,6 +260,10 @@ try {
 	adb("install", apk);
 	adb("reverse", `tcp:${modelPort}`, `tcp:${modelPort}`);
 	quiet(() => adb("logcat", "-c"));
+
+	// A busy emulator releases the test's keys late, and Android then repeats
+	// them as if they were held down.
+	shell("settings put secure key_repeat_enabled 0; settings put secure key_repeat_timeout 10000");
 
 	let started = Date.now();
 	launch();
