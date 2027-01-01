@@ -262,6 +262,12 @@ body {
 	container: lh-composer-fit / inline-size;
 	font: var(--text-xs)/var(--text-xs--line-height) var(--font-ui);
 }
+/* Chrome 124, which an Android phone without updates can still have, often
+   crashes when a dialog opens or closes over this container. Chrome 133 does
+   not. Chrome before 129 has the first of these features and not the second. */
+@supports (-webkit-app-region: drag) and (not (interpolate-size: allow-keywords)) {
+	.lh-composer-fit { container: none; }
+}
 
 .lh-composer-layout {
 	container-name: lh-composer-layout;

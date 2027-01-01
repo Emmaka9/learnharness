@@ -434,6 +434,26 @@ try {
 		assert.equal(await page(() => location.pathname), chat);
 	});
 
+	// The browser engine of the Android 15 image once crashed here one time in three.
+	await feature("Settings opens and closes ten times without a crash", async () => {
+		assert.equal(await page(() => getComputedStyle(document.querySelector(".lh-composer-fit")).containerType), await page(() => CSS.supports("interpolate-size", "allow-keywords")) ? "inline-size" : "normal");
+		for (let time = 0; time < 10; time++) {
+			await page(() => document.querySelector('[aria-label="Open sidebar"]')?.click());
+			await until("the way to Settings", () => page(() => { const button = [...document.querySelectorAll('[data-lh-panel="sidebar"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "settings"); button?.click(); return !!button; }), 10);
+			await until("the settings", () => page(() => document.querySelectorAll('[data-testid="settings-nav"] button').length > 3), 20);
+			for (let section = 0; section < 4; section++) {
+				await page((section) => document.querySelectorAll('[data-testid="settings-nav"] button')[section].click(), section);
+				await delay(150);
+			}
+			adb("shell", "input", "keyevent", "BACK");
+			await until("Back to close Settings", () => page(() => !document.querySelector('[data-testid="settings-nav"]')), 15);
+			await delay(800);
+			if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(500); }
+		}
+		assert.equal(quiet(() => adb("logcat", "-d")).match(/Renderer process .* crash detected/g)?.length ?? 0, 0);
+		assert.equal(await page(() => location.pathname), chat);
+	});
+
 	await feature("a folder is attached with everything in it", async () => {
 		// A folder with a file in a folder, chosen in Android's own picker.
 		shell("mkdir -p /sdcard/Download/Notes/deep && echo one > /sdcard/Download/Notes/a.txt && echo two > /sdcard/Download/Notes/deep/b.txt");
