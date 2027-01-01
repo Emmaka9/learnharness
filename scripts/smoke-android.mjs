@@ -82,14 +82,14 @@ function nextTurn({ messages, tools = [] }) {
 	// questions are concluded and the plan is drawn.
 	const asked = messages.filter((message) => message.role === "user").map((message) => textOf(message.content)).join("\n");
 	const called = (name) => messages.some((message) => message.tool_calls?.some((each) => each.function.name === name));
-	if (/show a demo|give an exercise/.test(asked)) {
+	if (/show a demo|give an exercise/i.test(asked)) {
 		if (has("probe_done") && !called("probe_done")) return call("probe_done", { assessment: { strands: [{ strand: "adding", assessment: "Adds reliably." }] } });
 		if (has("plan_init") && !called("plan_init")) return call("plan_init", { mermaid: "graph TD\n  adding[Adding] --> functions[Functions]\n" });
-		if (/show a demo/.test(asked) && has("demo") && !called("demo")) return call("demo", { title: "Moving dots", brief: "A moving dot." });
-		if (/give an exercise/.test(asked) && has("coding_question") && !called("coding_question")) return call("coding_question", EXERCISE);
+		if (/show a demo/i.test(asked) && has("demo") && !called("demo")) return call("demo", { title: "Moving dots", brief: "A moving dot." });
+		if (/give an exercise/i.test(asked) && has("coding_question") && !called("coding_question")) return call("coding_question", EXERCISE);
 		return { content: "Have a look." };
 	}
-	if (/talk slowly/.test(said)) return { slowly: 75 };
+	if (/talk slowly/i.test(said)) return { slowly: 75 };
 	return { content: "Synthetic reply." };
 }
 
@@ -211,8 +211,10 @@ async function newLesson(text, send = true) {
 		&& Object.keys(document.querySelector(field) ?? {}).some((key) => key.startsWith("__reactProps")), composer));
 	if (send) await delay(1500);
 	await type(text);
-	if (await typed() !== text) console.error(await page(() => window.typing.join("\n")));
-	assert.equal(await typed(), text, "no typed letter may be lost");
+	// The phone's keyboard may capitalize the first word.
+	const arrived = (await typed()).toLowerCase();
+	if (arrived !== text) console.error(await page(() => window.typing.join("\n")));
+	assert.equal(arrived, text, "no typed letter may be lost");
 	if (send) await press();
 }
 const inApp = (command) => shell(`run-as ${APP} sh -c '${command}'`);
@@ -487,7 +489,7 @@ try {
 		await until("the server to come back", () => page(async () => (await fetch("/api/chats")).ok), 60);
 		console.log(`   back after ${((Date.now() - started) / 1000).toFixed(1)} s`);
 		assert.ok(await page(() => window.samePage), "the page must not be reloaded");
-		assert.equal(await typed(), "unsent words");
+		assert.equal((await typed()).toLowerCase(), "unsent words");
 		await press();
 		await shown("Synthetic reply.", 60);
 	});
