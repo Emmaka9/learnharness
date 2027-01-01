@@ -28,17 +28,18 @@ const quiet = (run) => { try { return run(); } catch { return ""; } };
 const translated = !!process.env.LH_SMOKE_TRANSLATED;
 /** The window in front, as Android names it. */
 const front = () => shell("dumpsys window").match(/mCurrentFocus=Window\{.*/g)?.join("\n") ?? "";
-let looked = 0;
+let looked = 0, freezes = 0;
 /** On a busy emulator Android's own home screen can freeze, and a message about
- *  it then covers this app. Press its Wait, but never hide this app's own. */
+ *  it then covers this app. Close that app, which Android starts again when it
+ *  is needed, but never hide a freeze of this one. */
 function uncover() {
-	if (Date.now() - looked < 5000) return;
+	if (Date.now() - looked < 3000) return;
 	looked = Date.now();
 	const frozen = front().match(/Application Not Responding: ([\w.]+)/)?.[1];
 	if (!frozen || frozen === APP) return;
-	console.log(`   ${frozen} froze; waiting for it`);
-	const bounds = onScreen("Wait");
-	if (bounds) tapAt(bounds);
+	freezes++;
+	console.log(`   ${frozen} froze; closing it`);
+	shell(`am force-stop ${frozen}`);
 }
 async function until(what, check, seconds = 60) {
 	const deadline = Date.now() + seconds * (translated ? 4000 : 1000);
@@ -186,9 +187,7 @@ function onScreen(text) {
 	return node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
 }
 async function tap(text, seconds = 30) {
-	tapAt(await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds));
-}
-function tapAt(bounds) {
+	const bounds = await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds);
 	const [left, top, right, bottom] = bounds.slice(1).map(Number);
 	shell(`input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`);
 }
@@ -228,7 +227,12 @@ async function newLesson(text, send = true, tries = 3) {
 		// The server sends the field before React takes it over.
 		&& Object.keys(document.querySelector(field) ?? {}).some((key) => key.startsWith("__reactProps")), composer));
 	if (send) await delay(1500);
-	await type(text);
+	const before = freezes;
+	try { await type(text); } catch (error) {
+		// The message about the frozen app took the keys.
+		if (tries > 1 && freezes > before) return newLesson(text, send, tries - 1);
+		throw error;
+	}
 	// The phone's keyboard may capitalize the first word.
 	const arrived = (await typed()).toLowerCase();
 	if (arrived !== text) {
@@ -236,7 +240,7 @@ async function newLesson(text, send = true, tries = 3) {
 		// Android gives its keyboard 2.5 seconds for a key. After that the app
 		// gets the key directly, by its name, and the keyboard still types it
 		// later. On a busy emulator that says nothing about the app: try again.
-		if (tries > 1 && keys.some((key) => /^\d+ keydown \S$/.test(key))) {
+		if (tries > 1 && (freezes > before || keys.some((key) => /^\d+ keydown \S$/.test(key)))) {
 			console.log(`   Android's keyboard was too slow: "${arrived}"`);
 			return newLesson(text, send, tries - 1);
 		}
@@ -288,6 +292,9 @@ try {
 	adb("install", apk);
 	adb("reverse", `tcp:${modelPort}`, `tcp:${modelPort}`);
 	quiet(() => adb("logcat", "-c"));
+	// Android is still busy for a while after it says that it has started.
+	for (let time = 0; time < 24 && Number(shell("cat /proc/loadavg").split(" ")[0]) > 4; time++) await delay(5000);
+	console.log(`   load: ${shell("cat /proc/loadavg")}`);
 
 	let started = Date.now();
 	launch();
