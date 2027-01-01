@@ -340,7 +340,7 @@ try {
 		await until("the tapped words", async () => (await typed()).toLowerCase() === "teach me light", 20).catch(async (error) => { throw new Error(`typed "${await typed()}"\n${await page(() => window.typing?.join("\n"))}`, { cause: error }); });
 		tapKeys("<<<<<<");
 		await until("Delete to remove the last word", async () => (await typed()).toLowerCase() === "teach me", 20).catch(async (error) => { throw new Error(`left "${await typed()}"`, { cause: error }); });
-		tapKeys(" <<<<<<<<<");
+		for (let time = 0; time < 30 && await typed(); time++) tapKeys("<");
 		await until("an empty field", async () => (await typed()) === "", 20).catch(async (error) => { throw new Error(`left "${await typed()}"`, { cause: error }); });
 		adb("shell", "input", "keyevent", "BACK");
 		await until("the keyboard to close", async () => (await room()).height > 700, 15);
@@ -351,6 +351,7 @@ try {
 		await until("the way to Settings", () => page(() => { const button = [...document.querySelectorAll('[data-lh-panel="sidebar"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "settings"); button?.click(); return !!button; }), 10);
 		const sections = () => page(() => [...document.querySelectorAll('[data-testid="settings-nav"] button')].map((button) => button.dataset.testid));
 		await until("the settings", async () => (await sections()).length > 3, 60);
+		const crowded = [];
 		for (const id of await sections()) {
 			const name = id.replace("settings-nav-", "");
 			await page((testid) => document.querySelector(`[data-testid="${testid}"]`).click(), id);
@@ -360,7 +361,11 @@ try {
 				const dialog = document.querySelector('[data-testid="settings-dialog"]');
 				const sideways = [...dialog.querySelectorAll("*")].filter((element) => element.dataset.testid !== "settings-nav" && /auto|scroll/.test(getComputedStyle(element).overflowX) && element.scrollWidth > element.clientWidth + 1);
 				const spills = [...dialog.querySelectorAll("button, [data-testid^=row-]")].filter((element) => element.getBoundingClientRect().width && getComputedStyle(element).overflowX === "visible" && element.scrollWidth > element.clientWidth + 2);
-				if (sideways.length || spills.length) return [...sideways, ...spills].map((element) => `too wide: ${(element.innerText || element.className).slice(0, 60)}`).slice(0, 5);
+				if (sideways.length || spills.length) return [...sideways, ...spills].map((element) => {
+					const edge = element.getBoundingClientRect().left + element.clientWidth;
+					const widest = [...element.querySelectorAll("*")].map((inner) => [inner.getBoundingClientRect().right - edge, inner]).sort((a, b) => b[0] - a[0])[0];
+					return `${element.dataset.testid || element.tagName} by ${element.scrollWidth - element.clientWidth}: ${widest?.[1].outerHTML.slice(0, 260)} (${widest?.[0]})`;
+				}).slice(0, 5);
 				const current = dialog.querySelector('[data-testid="settings-nav"] [aria-current=true]').getBoundingClientRect();
 				if (current.left < 0 || current.right > innerWidth) return ["the open section's own button"];
 				const scrolls = (element) => { for (let parent = element.parentElement; parent; parent = parent.parentElement) if (/auto|scroll/.test(getComputedStyle(parent).overflowX) && parent.scrollWidth > parent.clientWidth + 1 && parent.clientWidth < innerWidth) return true; return false; };
@@ -370,8 +375,9 @@ try {
 				}).map((element) => (element.innerText || element.ariaLabel || element.tagName).slice(0, 40)).slice(0, 5);
 			});
 			if (wide.length) console.error(`   ${name}: off the screen: ${wide.join(" | ")}`);
-			assert.equal(wide.length, 0, `${name} must fit`);
+			if (wide.length) crowded.push(name);
 		}
+		assert.deepEqual(crowded, []);
 		adb("shell", "input", "keyevent", "BACK");
 		await until("Back to close Settings", () => page(() => !document.querySelector('[data-testid="settings-nav"]')), 15);
 		if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) adb("shell", "input", "keyevent", "BACK");
