@@ -209,11 +209,15 @@ jobs:
           cd native/model
           for file in tokens.txt decoder.int8.onnx joiner.int8.onnx encoder.int8.onnx; do curl -sSfLO "$MODEL/$file"; done
           curl -sSfL -o speech.wav "$MODEL/test_wavs/en.wav"
-          cd ../.. && chmod -R a+rwX native
+          cd ../..
+          # The speech engine lists this library and uses nothing from it. Every
+          # phone has it, the image does not.
+          echo | gcc -shared -nostdlib -Wl,-soname,libandroid.so -Wl,-z,max-page-size=16384 -x c - -o native/libandroid.so
+          chmod -R a+rwX native
       - run: |
           docker run --rm -v "$PWD/native:/data/local/tmp/native" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
             cd /data/local/tmp/native; uname -m; ls /system/lib64 /system/fonts 2>&1 | tr "\n" " "; echo
-            export TMPDIR=$PWD PATH=/system/bin:/data/data/com.termux/files/usr/bin
+            export LD_LIBRARY_PATH=$PWD TMPDIR=$PWD PATH=/system/bin:/data/data/com.termux/files/usr/bin
             failed=
             for part in sqlite fork forkbusy canvas speech python dictation; do
               timeout 120 ./liblhnode.so native.cjs $part 2>&1 || { echo "FAILED - $part"; failed=1; }

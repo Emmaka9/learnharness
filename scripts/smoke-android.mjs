@@ -196,7 +196,7 @@ async function newLesson(text, send = true) {
 	await until("the composer", () => page((field) => location.pathname === "/chat/new" && document.readyState === "complete" && !document.querySelector('[data-testid^="setup-cta"]')
 		// The server sends the field before React takes it over.
 		&& Object.keys(document.querySelector(field) ?? {}).some((key) => key.startsWith("__reactProps")), composer));
-	await delay(1500);
+	if (send) await delay(1500);
 	await type(text);
 	if (await typed() !== text) console.error(await page(() => window.typing.join("\n")));
 	assert.equal(await typed(), text, "no typed letter may be lost");
@@ -283,7 +283,7 @@ try {
 	assert.match(stored, /^lh1\.[A-Za-z0-9+/=]+$/, "saved keys must be sealed");
 	pass("API keys are stored encrypted");
 
-	for (let time = 0; time < 6; time++) await newLesson("nothing may get lost", false);
+	for (let time = 0; time < 10; time++) await newLesson("nothing may get lost", false);
 	await newLesson("teach me photosynthesis");
 	pass("typed text arrives complete");
 	started = Date.now();
@@ -312,6 +312,42 @@ try {
 	await until("Back to close the drawer", () => page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width === 0));
 	assert.equal(await page(() => location.pathname), chat);
 	pass("Back closes the drawer and stays in the lesson");
+
+	await feature("the text field stays above the keyboard", async () => {
+		await tap("Ask, answer.*");
+		await until("the keyboard", () => /mInputShown=true/.test(shell("dumpsys input_method")), 30);
+		const room = () => page((field) => ({ height: innerHeight, bottom: document.querySelector(field).closest('[data-testid="composer"]').getBoundingClientRect().bottom, top: document.querySelector(field).getBoundingClientRect().top }), composer);
+		await until("room for the keyboard", async () => (await room()).height < 600, 15);
+		await delay(1500);
+		screenshot("keyboard");
+		const { height, bottom, top } = await room();
+		assert.ok(top > 0 && bottom <= height, `the field is at ${top} to ${bottom} of ${height}`);
+		adb("shell", "input", "keyevent", "BACK");
+		await until("the keyboard to close", async () => (await room()).height > 700, 15);
+	});
+
+	await feature("every settings page fits the screen", async () => {
+		await page(() => { location.href = "/settings"; });
+		const sections = () => page(() => [...document.querySelectorAll('[data-testid="settings-nav"] button')].map((button) => button.dataset.testid));
+		await until("the settings", async () => (await sections()).length > 3, 60);
+		for (const id of await sections()) {
+			const name = id.replace("settings-nav-", "");
+			await page((testid) => document.querySelector(`[data-testid="${testid}"]`).click(), id);
+			await delay(1200);
+			screenshot(`settings-${name}`);
+			const wide = await page(() => {
+				const scrolls = (element) => { for (let parent = element.parentElement; parent; parent = parent.parentElement) if (/auto|scroll/.test(getComputedStyle(parent).overflowX) && parent.scrollWidth > parent.clientWidth + 1 && parent.clientWidth < innerWidth) return true; return false; };
+				return [...document.querySelectorAll("button, input, select, textarea, p, h1, h2, h3, label")].filter((element) => {
+					const box = element.getBoundingClientRect();
+					return box.width && box.height && getComputedStyle(element).visibility !== "hidden" && (box.right > innerWidth + 1 || box.left < -1) && !scrolls(element);
+				}).map((element) => (element.innerText || element.ariaLabel || element.tagName).slice(0, 40)).slice(0, 5);
+			});
+			if (wide.length) console.error(`   ${name}: off the screen: ${wide.join(" | ")}`);
+			assert.equal(wide.length, 0, `${name} must fit`);
+		}
+		await page((route) => { location.href = route; }, chat);
+		await shown("Photosynthesis turns light into", 60);
+	});
 
 	await feature("a folder is attached with everything in it", async () => {
 		// A folder with a file in a folder, chosen in Android's own picker.
