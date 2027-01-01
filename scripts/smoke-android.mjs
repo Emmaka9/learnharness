@@ -36,7 +36,7 @@ async function until(what, check, seconds = 60) {
 const pass = (what) => console.log(`ok - ${what}`);
 let shot = 0;
 const screenshot = (name) => fs.writeFileSync(path.join(shots, `${String(++shot).padStart(2, "0")}-${name}.png`),
-	execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 28 }));
+	execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 28, timeout: 60_000 }));
 
 // ── Synthetic model ──────────────────────────────────────────────────────
 const MODEL = "synthetic";
@@ -133,7 +133,11 @@ async function connect() {
 		return targets.find((entry) => entry.type === "page" && entry.url.startsWith("http://127.0.0.1:"));
 	}, 240);
 	socket = new WebSocket(target.webSocketDebuggerUrl);
-	await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+	await new Promise((resolve, reject) => {
+		socket.onopen = resolve;
+		socket.onerror = reject;
+		setTimeout(() => reject(new Error("The page's debugger did not answer")), 60_000).unref();
+	});
 	// The page is listed before it has loaded.
 	await until("the page to load", () => page(() => location.protocol === "http:" && document.readyState === "complete"), 90);
 	return new URL(target.url);
@@ -221,6 +225,12 @@ async function feature(name, run) {
 		await connect();
 	}
 }
+
+// A run that gets nowhere must still say where it stood.
+setTimeout(() => {
+	explain(new Error("The whole test took too long"));
+	process.exit();
+}, 20 * 60_000).unref();
 
 try {
 	quiet(() => adb("uninstall", APP));

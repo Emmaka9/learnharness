@@ -48,6 +48,8 @@ The Android workflow builds both variants and runs two tests on an emulator:
 - `android/test/native.cjs` checks the native parts on their own: SQLite, child processes, images, fonts, Python, and dictation with the real speech model.
 - `scripts/smoke-android.mjs` drives the app itself with a scripted model.
 
+The same native checks also run from the arm64 variant on a real arm64 processor, in Termux's image of Android's system libraries. `smoke-android.mjs` runs on Android 15, and on Android 16 with 16 KB memory pages.
+
 The emulator is x86_64 and translates the arm64 variant. Translation is slow, and a Node.js process that starts another while it is busy hangs under it, so the arm64 run leaves those checks to the x86_64 one. The package for PDF pages as images exists only for arm64.
 
 ## Included software
