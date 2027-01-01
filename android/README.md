@@ -35,4 +35,6 @@ gradle -p android assembleDebug        # or assembleRelease, then sign it
 
 Android installs an update only if it has the same signature as the installed app, so keep one key.
 
-The Android workflow builds both variants and runs `scripts/smoke-android.mjs` on an emulator. The emulator is x86_64, for which two native packages do not exist: reading PDF pages as images and drawing diagrams are only testable on a real phone.
+The Android workflow builds both variants and runs `scripts/smoke-android.mjs` on an emulator. The emulator is x86_64 and translates the arm64 variant, so that one runs much slower there than on a phone. `android/test/native.cjs` checks the native packages on their own; the ones for reading PDF pages as images and drawing diagrams exist only for arm64.
+
+The diagram package (`@resvg/resvg-js`) is not yet built for phones with 16 KB memory pages.

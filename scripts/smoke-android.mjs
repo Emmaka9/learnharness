@@ -23,8 +23,10 @@ fs.mkdirSync(shots, { recursive: true });
 const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 300_000 });
 const shell = (command) => adb("shell", command).trim();
 const quiet = (run) => { try { return run(); } catch { return ""; } };
+// Set when the emulator translates another processor's code, which is far slower.
+const translated = !!process.env.LH_SMOKE_TRANSLATED;
 async function until(what, check, seconds = 60) {
-	const deadline = Date.now() + seconds * 1000;
+	const deadline = Date.now() + seconds * (translated ? 4000 : 1000);
 	for (let last; ; await delay(500)) {
 		try { const value = await check(); if (value) return value; } catch (error) { last = error; }
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
@@ -153,11 +155,15 @@ try {
 	assert.equal(await typed(), prompt, "no typed letter may be lost");
 	pass("typed text arrives complete");
 	await page(() => document.querySelector('[data-testid="composer"] button[aria-label="Send"], button[aria-label="Start session"]').click());
-	await shown("Photosynthesis turns light into", 90);
+	started = Date.now();
+	// Tells a slow server (its CPU time grows) from a stuck one.
+	const progress = setInterval(() => console.log(`   ${Math.round((Date.now() - started) / 1000)} s: ${requests.length} model requests, server ${quiet(() => shell("ps -A -o PID,TIME,ARGS").split("\n").filter((line) => /liblhnode\.so|next-server/.test(line)).map((line) => line.trim()).join("; "))}`), 15_000);
+	try { await shown("Photosynthesis turns light into", 90); } finally { clearInterval(progress); }
+	console.log(`   the lesson took ${Math.round((Date.now() - started) / 1000)} s`);
 	assert.ok(requests.length >= 2, "the model must be called again after its tool result");
 	const reply = await page(() => document.body.innerText);
 	// Translating another processor's code can take longer than the query's 5 s limit.
-	if (process.env.LH_SMOKE_TRANSLATED && reply.includes("Session query timed out")) pass("a lesson streams from a model (the forked query was too slow under translation)");
+	if (translated && reply.includes("Session query timed out")) pass("a lesson streams from a model (the forked query was too slow under translation)");
 	else {
 		assert.match(reply, /42/, "the forked session query must return its answer");
 		pass("a lesson streams from a model, and its tool runs a forked query with node:sqlite");
