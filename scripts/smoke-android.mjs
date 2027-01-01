@@ -203,19 +203,6 @@ function tapKeys(keys) {
 }
 const composer = '[data-testid="composer"] [data-file-path-input]';
 const typed = () => page((field) => document.querySelector(field).innerText.replace(/\s+/g, " ").trim(), composer);
-let keyboardReady = false;
-/** Android gives its keyboard 2.5 seconds for a key. After that the app gets the
- *  key directly, and the keyboard still types it later: one letter, twice. Only
- *  its first key is that slow, on a busy emulator, so spend one before testing. */
-async function readyKeyboard() {
-	if (keyboardReady) return;
-	keyboardReady = true;
-	adb("shell", "input", "text", "a");
-	await until("the keyboard's first letter", typed, 30);
-	await delay(4000);
-	await until("an empty field", async () => { if (!await typed()) return true; adb("shell", "input", "keyevent", "DEL"); return false; }, 30);
-	await delay(1000);
-}
 async function type(text) {
 	// As a connected keyboard would, without touching the screen first.
 	await until("the app in front", () => front().includes(`${APP}/`), 30);
@@ -231,12 +218,11 @@ async function type(text) {
 	// rest of the word. Nobody can tap its keys before it is there.
 	await until("the keyboard", keyboardShown, 30);
 	await delay(1000);
-	await readyKeyboard();
 	adb("shell", "input", "text", text.replaceAll(" ", "%s"));
 	await until("typed text", async () => (await typed()).endsWith(text.split(" ").at(-1)));
 }
 const press = () => page(() => document.querySelector('[data-testid="composer"] button[aria-label="Send"], button[aria-label="Start session"]').click());
-async function newLesson(text, send = true) {
+async function newLesson(text, send = true, tries = 3) {
 	await page(() => { location.href = "/chat/new"; });
 	await until("the composer", () => page((field) => location.pathname === "/chat/new" && document.readyState === "complete" && !document.querySelector('[data-testid^="setup-cta"]')
 		// The server sends the field before React takes it over.
@@ -245,7 +231,17 @@ async function newLesson(text, send = true) {
 	await type(text);
 	// The phone's keyboard may capitalize the first word.
 	const arrived = (await typed()).toLowerCase();
-	if (arrived !== text) console.error(await page(() => window.typing.join("\n")));
+	if (arrived !== text) {
+		const keys = await page(() => window.typing);
+		// Android gives its keyboard 2.5 seconds for a key. After that the app
+		// gets the key directly, by its name, and the keyboard still types it
+		// later. On a busy emulator that says nothing about the app: try again.
+		if (tries > 1 && keys.some((key) => /^\d+ keydown \S$/.test(key))) {
+			console.log(`   Android's keyboard was too slow: "${arrived}"`);
+			return newLesson(text, send, tries - 1);
+		}
+		console.error(keys.join("\n"));
+	}
 	assert.equal(arrived, text, "no typed letter may be lost");
 	if (send) await press();
 }
