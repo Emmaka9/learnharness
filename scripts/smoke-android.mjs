@@ -396,15 +396,15 @@ try {
 		else if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(800); }
 	}
 	const variants = {
-		"as it is": "",
-		"no content-visibility": "*, *::before, *::after { content-visibility: visible !important; }",
-		"no container queries": "* { container-type: normal !important; container-name: none !important; }",
-		"no field-sizing": "* { field-sizing: fixed !important; }",
-		"no backdrop-filter": "*, *::before, *::after { backdrop-filter: none !important; }",
-		"no animation": "*, *::before, *::after { animation: none !important; transition: none !important; }",
+		"no style queries": ".lh-composer-layout { container-name: none !important; }",
+		"no dictation container": ".lh-composer-dictation { container-type: normal !important; container-name: none !important; }",
+		"no fit container": ".lh-composer-fit { container-type: normal !important; container-name: none !important; }",
+		"no chat container": ".lh-chat-session-layout { container-type: normal !important; container-name: none !important; }",
+		"no catalog container": "[class*='@container'] { container-type: normal !important; container-name: none !important; }",
+		"no cqi": ".lh-composer-layout { --lh-composer-room: 5rem !important; }",
 	};
 	const count = {};
-	const stop = Date.now() + 11 * 60_000;
+	const stop = Date.now() + 8 * 60_000;
 	for (let n = 1; n <= 9 && Date.now() < stop; n++) for (const [name, css] of Object.entries(variants)) {
 		await page((css) => { document.getElementById("probe")?.remove(); const style = document.createElement("style"); style.id = "probe"; style.textContent = css; document.head.append(style); }, css);
 		const before = crashes();

@@ -21,7 +21,7 @@ jobs:
   # For a commit that changes only the device test and says [smoke only]: run
   # it on the last x86_64 build instead of building again.
   smoke:
-    name: Crash experiment (${{ matrix.cores }} cores)
+    name: Crash experiment ${{ matrix.copy }}
     if: contains(github.event.head_commit.message, '[smoke only]')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -29,8 +29,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 35, target: google_apis, cores: 4 }
-          - { api: 35, target: google_apis, cores: 2 }
+          - { api: 35, target: google_apis, cores: 4, copy: 1 }
+          - { api: 35, target: google_apis, cores: 4, copy: 2 }
+          - { api: 35, target: google_apis, cores: 4, copy: 3 }
+          - { api: 35, target: google_apis, cores: 4, copy: 4 }
     permissions:
       contents: read
       actions: read
