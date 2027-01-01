@@ -330,7 +330,7 @@ try {
 		await delay(2000);
 		screenshot("demo");
 		adb("shell", "input", "keyevent", "BACK");
-		await until("Back to close the demo", () => page(() => !(document.querySelector('[data-testid="demo-iframe"]')?.getBoundingClientRect().width > 0)), 15);
+		await until("Back to close the demo", () => page(() => document.querySelector("[data-right-panel]").hidden), 15);
 	});
 
 	if (!translated) await feature("a Python exercise is checked on the phone", async () => {
@@ -339,6 +339,7 @@ try {
 			if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
 		});
 		await newLesson("give an exercise");
+		await until("the exercise's announcement", () => page(() => { const button = document.querySelector('[data-testid="teach-check-reveal"]'); button?.click(); return !!button; }), 60);
 		await until("the exercise", () => page(() => !!document.querySelector('[data-testid="plugin-question-dock"] [aria-label="Code answer"]')), 60);
 		await delay(1500);
 		screenshot("exercise");
@@ -361,7 +362,7 @@ try {
 		await newLesson("talk slowly");
 		await shown("word2 ", 60);
 		const slowLesson = await page(() => location.pathname);
-		assert.ok(/LearnHarness:work/.test(shell("dumpsys power | grep PARTIAL_WAKE_LOCK")), "the phone must stay awake for a reply");
+		assert.ok(/^\s*PARTIAL_WAKE_LOCK\s+'LearnHarness:work'/m.test(shell("dumpsys power")), "the phone must stay awake for a reply");
 		adb("shell", "input", "keyevent", "HOME");
 		adb("shell", "input", "keyevent", "SLEEP");
 		shell("dumpsys battery unplug");
@@ -380,17 +381,17 @@ try {
 	});
 	console.log(`   memory: app ${memory(APP).toFixed(0)} MB, server ${memory(serverPids()[0]).toFixed(0)} MB`);
 
+	const crash = async () => {
+		const [pid] = serverPids();
+		inApp(`kill -9 ${pid}`);
+		await until("the server to die", () => !serverPids().includes(pid), 20);
+	};
 	await feature("after a server crash the page carries on, with its unsent text", async () => {
 		// The server dies. The page stays, with what was typed, and works again.
 		await page((route) => { location.href = route; }, chat);
 		await shown("Photosynthesis turns light into", 60);
 		await type("unsent words");
 		await page(() => { window.samePage = true; });
-		const crash = async () => {
-			const [pid] = serverPids();
-			inApp(`kill -9 ${pid}`);
-			await until("the server to die", () => !serverPids().includes(pid), 20);
-		};
 		started = Date.now();
 		await crash();
 		await until("the server to come back", () => page(async () => (await fetch("/api/chats")).ok), 60);
@@ -435,7 +436,12 @@ try {
 		url = await connect();
 		await until("an empty app", () => page(async () => !(JSON.stringify(await (await fetch("/api/chats")).json()).includes("chat_"))), 60);
 		await page(() => window.LHAndroid.restoreRecords());
-		await tap("LearnHarness [0-9-]+\\.zip");
+		await delay(2000); // the list settles
+		for (let time = 0; time < 4 && !onScreen("Replace"); time++) {
+			quiet(() => screenshot("restore"));
+			await tap("LearnHarness [0-9-]+\\.zip");
+			await delay(2500);
+		}
 		await tap("Replace");
 		await delay(3000);
 		await connect();
