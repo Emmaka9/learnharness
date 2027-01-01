@@ -187,7 +187,9 @@ function onScreen(text) {
 	return node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
 }
 async function tap(text, seconds = 30) {
-	const bounds = await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds);
+	tapAt(await until(`"${text}" in Android's own screens`, () => onScreen(text), seconds));
+}
+function tapAt(bounds) {
 	const [left, top, right, bottom] = bounds.slice(1).map(Number);
 	shell(`input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`);
 }
@@ -215,7 +217,15 @@ async function type(text) {
 	}, composer);
 	// While it starts, the phone's keyboard misses letters and then corrects the
 	// rest of the word. Nobody can tap its keys before it is there.
-	await until("the keyboard", keyboardShown, 30);
+	// After another app froze, Android can leave it closed until the field is tapped.
+	let looks = 0;
+	await until("the keyboard", () => {
+		if (keyboardShown()) return true;
+		if (++looks % 10) return false;
+		const bounds = onScreen("What do you want to learn\\?.*|Ask, answer.*");
+		if (bounds) tapAt(bounds);
+		return false;
+	}, 45);
 	await delay(1000);
 	adb("shell", "input", "text", text.replaceAll(" ", "%s"));
 	await until("typed text", async () => (await typed()).endsWith(text.split(" ").at(-1)));
