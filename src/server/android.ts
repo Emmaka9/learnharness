@@ -1,7 +1,9 @@
 /** Keeps the phone awake while work runs: tells the Android app when a reply,
- * a helper job or note extraction starts, and when the last one ends. */
+ * a helper job, note extraction or the speech model's download starts, and when
+ * the last one ends. */
 import { androidShell } from "../core/android-shell.ts";
 import { subscribe } from "../core/events.ts";
+import { localSttDownloading } from "./local-stt/http.ts";
 import { activityFeed } from "./observability.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 
@@ -10,7 +12,7 @@ const RENEW_MS = 5 * 60_000;
 
 export function connectAndroidShell(running = () => {
 	const { jobs, pluginWorkers, extractions } = activityFeed();
-	return jobs.length + pluginWorkers.length + extractions.length > 0;
+	return jobs.length + pluginWorkers.length + extractions.length > 0 || localSttDownloading();
 }): void {
 	const shell = androidShell();
 	if (!shell) return;
