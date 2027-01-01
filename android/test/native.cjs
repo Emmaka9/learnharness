@@ -9,6 +9,18 @@ const parts = {
 		const { DatabaseSync } = require("node:sqlite");
 		assert.equal(new DatabaseSync(":memory:").prepare("SELECT 42 AS n").get().n, 42);
 	},
+	// The server starts workers this way, with an empty environment.
+	async fork() {
+		const started = Date.now();
+		const child = require("node:child_process").fork(__filename, ["child"], { env: {}, serialization: "advanced" });
+		const [answer] = await require("node:events").once(child, "message");
+		child.kill();
+		assert.deepEqual(answer, { answer: 42, preload: undefined });
+		console.log(`fork took ${Date.now() - started} ms`);
+	},
+	child() {
+		process.send({ answer: 42, preload: process.env.LD_PRELOAD });
+	},
 	canvas() {
 		const { createCanvas } = require("@napi-rs/canvas");
 		const canvas = createCanvas(40, 40);
@@ -24,11 +36,11 @@ const parts = {
 		assert.ok(image.subarray(0, 4).equals(PNG));
 	},
 };
-try {
-	parts[process.argv[2]]();
-} catch (error) {
+const part = process.argv[2];
+(async () => parts[part]())().then(() => {
+	if (part !== "child") console.log(`ok - ${part} on ${process.platform}/${process.arch}, Node ${process.version}`);
+}, (error) => {
 	// Node.js writes uncaught errors to the Android log, so print this one here.
 	for (let cause = error; cause; cause = cause.cause) console.log(cause.stack ?? cause);
 	process.exit(1);
-}
-console.log(`ok - ${process.argv[2]} on ${process.platform}/${process.arch}, Node ${process.version}`);
+});

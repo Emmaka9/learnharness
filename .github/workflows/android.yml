@@ -83,8 +83,8 @@ jobs:
           disk-size: 6000M
           script: |
             adb push "$RUNNER_TEMP/native.tar" /data/local/tmp/native.tar
-            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite canvas resvg' || 'sqlite' }}; do LD_LIBRARY_PATH=. ./liblhnode.so native.cjs \$part 2>&1 || echo \"\$part failed\"; done"
-            node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
+            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas resvg' || 'sqlite fork' }}; do ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
+            ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}node scripts/smoke-android.mjs android/app/build/outputs/apk/debug/app-debug.apk android-smoke
       - uses: actions/upload-artifact@v7
         if: always()
         with:

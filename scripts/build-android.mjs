@@ -129,8 +129,8 @@ async function buildNative() {
 		execFileSync(path.join(toolchain, "bin", "clang++"), [
 			`--target=${TRIPLES[abi]}${MIN_SDK}`, "-O2", "-fPIE", "-pie",
 			path.join(ROOT, "android", "app", "src", "main", "cpp", "lhnode.cc"),
-			"-o", path.join(target, "liblhnode.so"), `-L${target}`, "-lnode",
-			"-Wl,-rpath,$ORIGIN", "-Wl,-z,max-page-size=16384", "-s",
+			"-o", path.join(target, "liblhnode.so"), "-static-libstdc++", "-ldl",
+			"-Wl,-z,max-page-size=16384", "-s",
 		], { stdio: "inherit" });
 		console.log(`[build-android] native files ready for ${abi}`);
 	}
