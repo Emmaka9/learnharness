@@ -44,7 +44,10 @@ function uncover() {
 async function until(what, check, seconds = 60) {
 	const deadline = Date.now() + seconds * (translated ? 4000 : 1000);
 	for (let last; ; await delay(500)) {
-		try { const value = await check(); if (value) return value; } catch (error) { last = error; }
+		// While a page is being replaced, its debugger can lose an answer. Ask again
+		// well before the deadline, which a page that is really stuck still misses.
+		const slow = delay(translated ? 20_000 : 5000).then(() => { throw new Error("no answer yet"); });
+		try { const value = await Promise.race([check(), slow]); if (value) return value; } catch (error) { last = error; }
 		quiet(uncover);
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 	}

@@ -193,7 +193,7 @@ jobs:
           disk-size: 8000M
           script: |
             adb push "$RUNNER_TEMP/native.tar" /data/local/tmp/native.tar
-            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do date +%T; timeout 200 ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
+            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do date +%T; timeout 200 ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed with \$?\"; logcat -d -b crash | tail -60; exit 1; }; done"
             ${{ matrix.abi == 'x86_64' && 'adb push "$RUNNER_TEMP/model" /data/local/tmp/native/ && adb shell "cd /data/local/tmp/native && ./liblhnode.so native.cjs dictation 2>&1 && rm -rf model"' || 'true' }}
             ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}LH_SMOKE_UPDATE="$RUNNER_TEMP/update.apk" node scripts/smoke-android.mjs "$RUNNER_TEMP/first.apk" android-smoke
       - uses: actions/upload-artifact@v7
