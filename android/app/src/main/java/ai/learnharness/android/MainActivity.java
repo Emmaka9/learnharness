@@ -126,6 +126,8 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		shownSecret = secret;
 		web = createWebView();
 		root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+		// Without it, Android uses up the first typed letters to find this view.
+		web.requestFocus();
 		WebView page = web;
 		CookieManager.getInstance().setCookie(origin, "lh-access=" + secret + "; Path=/; HttpOnly; SameSite=Strict",
 			done -> { if (web == page) page.loadUrl(origin + "/"); });

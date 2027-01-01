@@ -24,5 +24,11 @@ const parts = {
 		assert.ok(image.subarray(0, 4).equals(PNG));
 	},
 };
-parts[process.argv[2]]();
+try {
+	parts[process.argv[2]]();
+} catch (error) {
+	// Node.js writes uncaught errors to the Android log, so print this one here.
+	for (let cause = error; cause; cause = cause.cause) console.log(cause.stack ?? cause);
+	process.exit(1);
+}
 console.log(`ok - ${process.argv[2]} on ${process.platform}/${process.arch}, Node ${process.version}`);
