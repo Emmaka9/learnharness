@@ -195,6 +195,31 @@ const memory = (name) => Number(shell(`dumpsys meminfo ${name}`).match(/TOTAL PS
 // Next renames its process.
 const serverPids = () => shell("ps -A -o PID,ARGS").split("\n").filter((line) => /liblhnode\.so|next-server/.test(line)).map((line) => line.trim().split(/\s+/)[0]);
 
+/** What the phone and the scripted model were doing when a check failed. */
+function explain(error) {
+	process.exitCode = 1;
+	console.error(error);
+	quiet(() => screenshot("failure"));
+	console.error(`On screen: ${quiet(() => { onScreen("-"); return [...shell("cat /sdcard/ui.xml").matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((match) => match[1]).join(" | ").slice(0, 1500); })}`);
+	console.error("The last model requests:");
+	for (const { messages, tools = [] } of requests.slice(-8)) {
+		const last = messages.at(-1);
+		console.error(`   ${messages.length} messages, tools ${tools.map((tool) => tool.function?.name).join(" ").slice(0, 120)}; last ${last.role}: ${textOf(last.content).replace(/\s+/g, " ").slice(-300)}`);
+	}
+	console.error(quiet(() => adb("logcat", "-d", "-v", "time")).split("\n")
+		.filter((line) => /LearnHarness|:demo|cr_|chromium|E.AndroidRuntime/.test(line) && !/simple_(file|index)/.test(line)).slice(-60).map((line) => line.slice(0, 300)).join("\n"));
+}
+/** One feature. When it fails, the next ones are still tried. */
+async function feature(name, run) {
+	try { await run(); pass(name); } catch (error) {
+		console.error(`FAILED - ${name}`);
+		explain(error);
+		quiet(() => shell("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard"));
+		launch();
+		await connect();
+	}
+}
+
 try {
 	quiet(() => adb("uninstall", APP));
 	adb("install", apk);
@@ -267,41 +292,43 @@ try {
 	assert.equal(await page(() => location.pathname), chat);
 	pass("Back closes the drawer and stays in the lesson");
 
-	// A folder with a file in a folder, chosen in Android's own picker.
-	shell("mkdir -p /sdcard/Download/Notes/deep && echo one > /sdcard/Download/Notes/a.txt && echo two > /sdcard/Download/Notes/deep/b.txt");
-	await page((field) => document.querySelector(field).focus(), composer);
-	await page(() => document.querySelector('[data-testid="attach-files"]').click());
-	await page(() => [...document.querySelectorAll('[data-testid="attachment-popup"] button')].find((button) => button.textContent === "Folder").click());
-	await delay(3000);
-	if (!onScreen("Notes")) {
-		await tap("Show roots");
-		await tap("Downloads");
-	}
-	await tap("Notes");
-	await tap("Use this folder");
-	await tap("Allow");
-	await until("the folder in the message", async () => (await page((field) => document.querySelector(field).innerHTML, composer)).includes("Notes"));
-	screenshot("folder");
-	assert.equal(inApp("cat files/home/Attachments/Notes/a.txt files/home/Attachments/Notes/deep/b.txt").replace(/\s+/g, " "), "one two");
-	pass("a folder is attached with everything in it");
+	await feature("a folder is attached with everything in it", async () => {
+		// A folder with a file in a folder, chosen in Android's own picker.
+		shell("mkdir -p /sdcard/Download/Notes/deep && echo one > /sdcard/Download/Notes/a.txt && echo two > /sdcard/Download/Notes/deep/b.txt");
+		await page((field) => document.querySelector(field).focus(), composer);
+		await page(() => document.querySelector('[data-testid="attach-files"]').click());
+		await page(() => [...document.querySelectorAll('[data-testid="attachment-popup"] button')].find((button) => button.textContent === "Folder").click());
+		await delay(3000);
+		if (!onScreen("Notes")) {
+			await tap("Show roots");
+			await tap("Downloads");
+		}
+		await tap("Notes");
+		await tap("Use this folder");
+		await tap("Allow");
+		await until("the folder in the message", async () => (await page((field) => document.querySelector(field).innerHTML, composer)).includes("Notes"));
+		screenshot("folder");
+		assert.equal(inApp("cat files/home/Attachments/Notes/a.txt files/home/Attachments/Notes/deep/b.txt").replace(/\s+/g, " "), "one two");
+	});
 
-	await newLesson("show a demo");
-	const ran = () => requests.filter((body) => body.tools?.some((tool) => tool.function?.name === "run_demo")).at(-1)?.messages.filter((message) => message.role === "tool").map((message) => textOf(message.content)) ?? [];
-	await until("the demo to be built", () => ran().length === builderSteps.length, 150);
-	const runs = ran().filter((_, step) => builderSteps[step][0] === "run_demo");
-	console.log(runs.map((run) => `   ${run.replaceAll("\n", " | ").slice(0, 400)}`).join("\n"));
-	assert.match(runs[0], /FAILED/);
-	for (const problem of [/a logged problem/, /missingFunction is not defined/, /demo\.invalid/]) assert.match(runs[0], problem);
-	if (!translated) assert.match(runs[1], /did not finish loading/, "an endless loop must be reported");
-	assert.match(runs.at(-1), /PASSED/);
-	assert.match(runs.at(-1), /"moving":\s*true/, "animations must run during the test");
-	assert.match(runs.at(-1), /"origin":\s*"null"/, "a demo must not share the app's origin");
-	await until("the demo card", () => page(() => !!document.querySelector("iframe")), 60);
-	await delay(2000);
-	screenshot("demo");
-	pass("a demo is tested in a hidden page and then shown");
+	await feature("a demo is tested in a hidden page and then shown", async () => {
+		await newLesson("show a demo");
+		const ran = () => requests.filter((body) => body.tools?.some((tool) => tool.function?.name === "run_demo")).at(-1)?.messages.filter((message) => message.role === "tool").map((message) => textOf(message.content)) ?? [];
+		await until("the demo to be built", () => ran().length === builderSteps.length, 150);
+		const runs = ran().filter((_, step) => builderSteps[step][0] === "run_demo");
+		console.log(runs.map((run) => `   ${run.replaceAll("\n", " | ").slice(0, 400)}`).join("\n"));
+		assert.match(runs[0], /FAILED/);
+		for (const problem of [/a logged problem/, /missingFunction is not defined/, /demo\.invalid/]) assert.match(runs[0], problem);
+		if (!translated) assert.match(runs[1], /did not finish loading/, "an endless loop must be reported");
+		assert.match(runs.at(-1), /PASSED/);
+		assert.match(runs.at(-1), /"moving":\s*true/, "animations must run during the test");
+		assert.match(runs.at(-1), /"origin":\s*"null"/, "a demo must not share the app's origin");
+		await until("the demo card", () => page(() => !!document.querySelector("iframe")), 60);
+		await delay(2000);
+		screenshot("demo");
+	});
 
-	if (!translated) {
+	if (!translated) await feature("a Python exercise is checked on the phone", async () => {
 		await newLesson("give an exercise");
 		await until("the exercise", () => page(() => !!document.querySelector('[data-testid="plugin-question-dock"] [aria-label="Code answer"]')), 60);
 		await delay(1500);
@@ -317,51 +344,53 @@ try {
 		await until("Python to check the answer", checked, 90);
 		await delay(1500);
 		screenshot("exercise-checked");
-		pass(`a Python exercise is checked on the phone (${Math.round((Date.now() - started) / 1000)} s)`);
-	}
+		console.log(`   ${Math.round((Date.now() - started) / 1000)} s`);
+	});
 
-	// A long reply, with the screen off and the phone told to sleep.
-	await newLesson("talk slowly");
-	await shown("word2 ", 60);
-	const slowLesson = await page(() => location.pathname);
-	assert.match(shell("dumpsys power"), /PARTIAL_WAKE_LOCK\s+'LearnHarness:work'/, "the phone must stay awake for a reply");
-	adb("shell", "input", "keyevent", "HOME");
-	adb("shell", "input", "keyevent", "SLEEP");
-	shell("dumpsys battery unplug");
-	console.log(`   ${shell("dumpsys deviceidle force-idle")}`);
-	await delay(75_000);
-	assert.equal(serverPids().length, 1, "the server must keep running");
-	shell("dumpsys deviceidle unforce");
-	shell("dumpsys battery reset");
-	adb("shell", "input", "keyevent", "WAKEUP");
-	quiet(() => shell("wm dismiss-keyguard"));
-	launch();
-	url = await connect();
-	assert.equal(await page(() => location.pathname), slowLesson);
-	await shown("finished slowly.", 60);
-	await until("the wake lock to go", () => !/LearnHarness:work/.test(shell("dumpsys power").match(/Wake Locks: size=[\s\S]*?\n\n/)?.[0] ?? ""), 45);
-	pass("a long reply finishes with the screen off and the phone asleep, and then lets it sleep");
+	await feature("a long reply finishes with the screen off and the phone asleep, and then lets it sleep", async () => {
+		// A long reply, with the screen off and the phone told to sleep.
+		await newLesson("talk slowly");
+		await shown("word2 ", 60);
+		const slowLesson = await page(() => location.pathname);
+		assert.match(shell("dumpsys power"), /PARTIAL_WAKE_LOCK\s+'LearnHarness:work'/, "the phone must stay awake for a reply");
+		adb("shell", "input", "keyevent", "HOME");
+		adb("shell", "input", "keyevent", "SLEEP");
+		shell("dumpsys battery unplug");
+		console.log(`   ${shell("dumpsys deviceidle force-idle")}`);
+		await delay(75_000);
+		assert.equal(serverPids().length, 1, "the server must keep running");
+		shell("dumpsys deviceidle unforce");
+		shell("dumpsys battery reset");
+		adb("shell", "input", "keyevent", "WAKEUP");
+		quiet(() => shell("wm dismiss-keyguard"));
+		launch();
+		url = await connect();
+		assert.equal(await page(() => location.pathname), slowLesson);
+		await shown("finished slowly.", 60);
+		await until("the wake lock to go", () => !/LearnHarness:work/.test(shell("dumpsys power").match(/Wake Locks: size=[\s\S]*?\n\n/)?.[0] ?? ""), 45);
+	});
 	console.log(`   memory: app ${memory(APP).toFixed(0)} MB, server ${memory(serverPids()[0]).toFixed(0)} MB`);
 
-	// The server dies. The page stays, with what was typed, and works again.
-	await page((route) => { location.href = route; }, chat);
-	await shown("Photosynthesis turns light into", 60);
-	await type("unsent words");
-	await page(() => { window.samePage = true; });
-	const crash = async () => {
-		const [pid] = serverPids();
-		inApp(`kill -9 ${pid}`);
-		await until("the server to die", () => !serverPids().includes(pid), 20);
-	};
-	started = Date.now();
-	await crash();
-	await until("the server to come back", () => page(async () => (await fetch("/api/chats")).ok), 60);
-	console.log(`   back after ${((Date.now() - started) / 1000).toFixed(1)} s`);
-	assert.ok(await page(() => window.samePage), "the page must not be reloaded");
-	assert.equal(await typed(), "unsent words");
-	await press();
-	await shown("Synthetic reply.", 60);
-	pass("after a server crash the page carries on, with its unsent text");
+	await feature("after a server crash the page carries on, with its unsent text", async () => {
+		// The server dies. The page stays, with what was typed, and works again.
+		await page((route) => { location.href = route; }, chat);
+		await shown("Photosynthesis turns light into", 60);
+		await type("unsent words");
+		await page(() => { window.samePage = true; });
+		const crash = async () => {
+			const [pid] = serverPids();
+			inApp(`kill -9 ${pid}`);
+			await until("the server to die", () => !serverPids().includes(pid), 20);
+		};
+		started = Date.now();
+		await crash();
+		await until("the server to come back", () => page(async () => (await fetch("/api/chats")).ok), 60);
+		console.log(`   back after ${((Date.now() - started) / 1000).toFixed(1)} s`);
+		assert.ok(await page(() => window.samePage), "the page must not be reloaded");
+		assert.equal(await typed(), "unsent words");
+		await press();
+		await shown("Synthetic reply.", 60);
+	});
 
 	if (process.env.LH_SMOKE_UPDATE) {
 		const version = () => shell(`dumpsys package ${APP}`).match(/versionCode=(\d+)/)[1];
@@ -387,22 +416,23 @@ try {
 	await delay(1000);
 	screenshot("after-restart");
 
-	// Keep the records, erase the app, and bring them back.
-	await page(() => window.LHAndroid.exportRecords());
-	await tap("save");
-	await delay(3000);
-	shell(`pm clear ${APP}`);
-	launch();
-	url = await connect();
-	await until("an empty app", () => page(async () => !(JSON.stringify(await (await fetch("/api/chats")).json()).includes("chat_"))), 60);
-	await page(() => window.LHAndroid.restoreRecords());
-	await tap("LearnHarness .*\\.zip");
-	await tap("Replace");
-	await delay(3000);
-	await connect();
-	await page((route) => { location.href = route; }, chat);
-	await shown("Photosynthesis turns light into", 90);
-	pass("exported records come back after the app was erased");
+	await feature("exported records come back after the app was erased", async () => {
+		// Keep the records, erase the app, and bring them back.
+		await page(() => window.LHAndroid.exportRecords());
+		await tap("save");
+		await delay(3000);
+		shell(`pm clear ${APP}`);
+		launch();
+		url = await connect();
+		await until("an empty app", () => page(async () => !(JSON.stringify(await (await fetch("/api/chats")).json()).includes("chat_"))), 60);
+		await page(() => window.LHAndroid.restoreRecords());
+		await tap("LearnHarness .*\\.zip");
+		await tap("Replace");
+		await delay(3000);
+		await connect();
+		await page((route) => { location.href = route; }, chat);
+		await shown("Photosynthesis turns light into", 90);
+	});
 
 	// A server that keeps dying must be reported, not leave a dead page.
 	for (let time = 1; time <= 4; time++) {
@@ -412,22 +442,11 @@ try {
 	await until("the failure screen", () => onScreen("Start again"), 60);
 	screenshot("server-crashed");
 	pass("repeated server crashes show a message and a way to start again");
-	console.log("All Android checks passed.");
+	if (!process.exitCode) console.log("All Android checks passed.");
 } catch (error) {
-	quiet(() => screenshot("failure"));
-	console.error(error);
-	process.exitCode = 1;
+	explain(error);
 } finally {
 	quiet(() => fs.writeFileSync(path.join(shots, "logcat.txt"), adb("logcat", "-d", "-v", "time")));
-	if (process.exitCode) {
-		console.error("The last model requests:");
-		for (const { messages, tools = [] } of requests.slice(-8)) {
-			const last = messages.at(-1);
-			console.error(`   ${messages.length} messages, tools ${tools.map((tool) => tool.function?.name).join(" ").slice(0, 120)}; last ${last.role}: ${textOf(last.content).replace(/\s+/g, " ").slice(-300)}`);
-		}
-		console.error(quiet(() => adb("logcat", "-d", "-v", "time")).split("\n")
-			.filter((line) => /learnharness|cr_|chromium|AndroidRuntime/i.test(line) && !/simple_(file|index)|ui\.xml|uiautomator/.test(line)).slice(-100).map((line) => line.slice(0, 300)).join("\n"));
-	}
 	socket?.close();
 	model.closeAllConnections();
 	model.close();
