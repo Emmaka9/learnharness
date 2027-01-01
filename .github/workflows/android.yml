@@ -93,6 +93,14 @@ jobs:
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+      - if: matrix.abi == 'x86_64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: learnharness-android-x86_64-debug
+          path: ${{ runner.temp }}/first.apk
+          retention-days: 3
+          if-no-files-found: error
+
       # The package for PDF pages exists only for arm64.
       - run: |
           mkdir -p "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native"
@@ -136,13 +144,50 @@ jobs:
           name: android-smoke-${{ matrix.abi }}
           path: android-smoke
 
+  # Newer phones use memory pages of 16 KB, and refuse native code built for 4 KB.
+  large-pages:
+    name: Test on Android 16 with 16 KB pages
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@v8
+        with:
+          name: learnharness-android-x86_64-debug
+          path: out
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis_ps16k
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disk-size: 8000M
+          script: |
+            test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+            node scripts/smoke-android.mjs out/first.apk android-smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-smoke-16k
+          path: android-smoke
+
   # A private draft on this repository, never a published release. Each run
   # replaces the last one of its branch.
   draft:
     name: Save the APK as a draft release
     # Also after a failed test, for its screenshots.
     if: always() && github.event_name == 'push'
-    needs: apk
+    needs: [apk, large-pages]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
