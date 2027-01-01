@@ -179,20 +179,28 @@ const composer = '[data-testid="composer"] [data-file-path-input]';
 const typed = () => page((field) => document.querySelector(field).innerText.replace(/\s+/g, " ").trim(), composer);
 async function type(text) {
 	// As a connected keyboard would, without touching the screen first.
-	await page((field) => document.querySelector(field).focus(), composer);
+	await page((field) => {
+		const root = document.querySelector(field), start = performance.now();
+		window.typing = [`focused ${document.hasFocus()} ${document.activeElement === root}`];
+		for (const type of ["focus", "blur", "keydown", "beforeinput", "input", "compositionstart", "compositionend"]) {
+			document.addEventListener(type, (event) => window.typing.push(`${Math.round(performance.now() - start)} ${type} ${event.key ?? event.data ?? ""}${root.isConnected ? "" : " (replaced)"}`), true);
+		}
+		root.focus();
+	}, composer);
 	adb("shell", "input", "text", text.replaceAll(" ", "%s"));
 	await until("typed text", async () => (await typed()).endsWith(text.split(" ").at(-1)));
 }
 const press = () => page(() => document.querySelector('[data-testid="composer"] button[aria-label="Send"], button[aria-label="Start session"]').click());
-async function newLesson(text) {
+async function newLesson(text, send = true) {
 	await page(() => { location.href = "/chat/new"; });
 	await until("the composer", () => page((field) => location.pathname === "/chat/new" && document.readyState === "complete" && !document.querySelector('[data-testid^="setup-cta"]')
 		// The server sends the field before React takes it over.
 		&& Object.keys(document.querySelector(field) ?? {}).some((key) => key.startsWith("__reactProps")), composer));
 	await delay(1500);
 	await type(text);
+	if (await typed() !== text) console.error(await page(() => window.typing.join("\n")));
 	assert.equal(await typed(), text, "no typed letter may be lost");
-	await press();
+	if (send) await press();
 }
 const inApp = (command) => shell(`run-as ${APP} sh -c '${command}'`);
 const launch = () => adb("shell", "am", "start", "-W", "-n", `${APP}/.MainActivity`);
@@ -275,6 +283,7 @@ try {
 	assert.match(stored, /^lh1\.[A-Za-z0-9+/=]+$/, "saved keys must be sealed");
 	pass("API keys are stored encrypted");
 
+	for (let time = 0; time < 6; time++) await newLesson("nothing may get lost", false);
 	await newLesson("teach me photosynthesis");
 	pass("typed text arrives complete");
 	started = Date.now();
