@@ -55,7 +55,7 @@ jobs:
           script: LH_SMOKE_UPDATE=out/update.apk node scripts/smoke-android.mjs out/first.apk android-smoke
 
   checks:
-    if: ${{ !contains(github.event.head_commit.message, '[smoke only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
     name: Typecheck, tests, lint, and compile the app
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -83,7 +83,7 @@ jobs:
         run: npm test
 
   apk:
-    if: ${{ !contains(github.event.head_commit.message, '[smoke only]') }}
+    if: ${{ !contains(github.event.head_commit.message, ' only]') }}
     name: Build and test the APK (${{ matrix.abi }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -195,15 +195,21 @@ jobs:
   arm64-native:
     name: Native parts on arm64
     needs: apk
-    if: ${{ !cancelled() && needs.apk.result != 'skipped' }}
+    # [native only] runs it again on the last build, without a new one.
+    if: ${{ !cancelled() && (needs.apk.result != 'skipped' || contains(github.event.head_commit.message, '[native only]')) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     env:
       MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: native-arm64
+      - run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=native-arm64&per_page=1" --jq '.artifacts[0].workflow_run.id')
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name native-arm64
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: |
           mkdir -p native/model && tar -xf native.tar -C native && chmod 755 native/liblhnode.so
           cd native/model
@@ -212,12 +218,12 @@ jobs:
           cd ../..
           # The speech engine lists this library and uses nothing from it. Every
           # phone has it, the image does not.
-          echo | gcc -shared -nostdlib -Wl,-soname,libandroid.so -Wl,-z,max-page-size=16384 -x c - -o native/libandroid.so
+          echo | gcc -shared -nostdlib -Wl,-soname,libandroid.so -Wl,-z,max-page-size=16384 -x c - -o libandroid.so
           chmod -R a+rwX native
       - run: |
-          docker run --rm -v "$PWD/native:/data/local/tmp/native" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
+          docker run --rm -v "$PWD/native:/data/local/tmp/native" -v "$PWD/libandroid.so:/system/lib64/libandroid.so:ro" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
             cd /data/local/tmp/native; uname -m; ls /system/lib64 /system/fonts 2>&1 | tr "\n" " "; echo
-            export LD_LIBRARY_PATH=$PWD TMPDIR=$PWD PATH=/system/bin:/data/data/com.termux/files/usr/bin
+            export TMPDIR=$PWD PATH=/system/bin:/data/data/com.termux/files/usr/bin
             failed=
             for part in sqlite fork forkbusy canvas speech python dictation; do
               timeout 120 ./liblhnode.so native.cjs $part 2>&1 || { echo "FAILED - $part"; failed=1; }
