@@ -261,6 +261,9 @@ try {
 	adb("reverse", `tcp:${modelPort}`, `tcp:${modelPort}`);
 	quiet(() => adb("logcat", "-c"));
 
+	// On a busy emulator Android's own home screen can freeze, and a message
+	// about it then covers this app. If this app freezes, the checks fail anyway.
+	shell("settings put global hide_error_dialogs 1");
 	// A busy emulator releases the test's keys late, and Android then repeats
 	// them as if they were held down.
 	shell("settings put secure key_repeat_enabled 0; settings put secure key_repeat_timeout 10000");

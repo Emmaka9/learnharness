@@ -78,6 +78,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.14.3"
+          # Keep downloads from every branch. Without them each run asks Maven for
+          # everything, and Maven refuses some of it when it is busy.
+          cache-read-only: false
       - run: gradle -p android --no-daemon :app:compileDebugJavaWithJavac
       - run: npm ci
       - run: npm run plugins:setup
@@ -111,6 +114,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.14.3"
+          cache-read-only: false
       - run: npm ci
       - run: npm run plugins:setup
       - run: npm run build
