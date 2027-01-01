@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /** The Android shell's bridge (android/, MainActivity.Bridge). Absent elsewhere. */
 export interface AndroidBridge {
 	/** Android's file picker. Copies the choice into the app, then sends ANDROID_FILES_EVENT. */
@@ -15,6 +17,10 @@ export interface AndroidBridge {
 declare global {
 	interface Window { LHAndroid?: AndroidBridge }
 }
+
+const noSubscribe = () => () => {};
+/** Whether this page is shown by the Android app. */
+export const useAndroid = () => useSyncExternalStore(noSubscribe, () => Boolean(window.LHAndroid), () => false);
 
 /** `detail`: the paths of the attached files, or folder, on the phone. */
 export const ANDROID_FILES_EVENT = "lh:android-files";

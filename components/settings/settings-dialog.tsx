@@ -264,6 +264,11 @@ export function SettingsDialogBody({
 		if (missingPlugin) setActive(management);
 	}, [missingPlugin, management]);
 	const selected = missingPlugin ? management : active;
+	// On a phone the sections are one scrolling row: keep the open one in sight.
+	const navRef = useRef<HTMLElement | null>(null);
+	useEffect(() => {
+		navRef.current?.querySelector("[aria-current=true]")?.scrollIntoView?.({ block: "nearest", inline: "center" });
+	}, [selected]);
 	const navSections: ({ id: SectionId; label: string } & ({ icon: LucideIcon } | { plugin: PluginInfo }))[] = [
 		...SECTIONS,
 		{ id: "core-plugins", label: "Core plugins", icon: PlugIcon },
@@ -445,9 +450,10 @@ export function SettingsDialogBody({
 				{/* Left nav — mono labels and theme-inherited decorative icons,
 					    active = bg-accent. */}
 				<nav
+					ref={navRef}
 					aria-label="Settings sections"
 					data-testid="settings-nav"
-					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2 max-sm:w-full max-sm:flex-row max-sm:overflow-x-auto max-sm:border-r-0 max-sm:border-b"
+					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2 max-sm:w-full max-sm:flex-row max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden max-sm:border-r-0 max-sm:border-b"
 				>
 					{navSections.map((s, index) => (
 						<div key={s.id} className="shrink-0">

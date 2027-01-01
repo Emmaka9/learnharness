@@ -175,6 +175,15 @@ async function tap(text, seconds = 30) {
 	const [left, top, right, bottom] = bounds.slice(1).map(Number);
 	shell(`input tap ${Math.round((left + right) / 2)} ${Math.round((top + bottom) / 2)}`);
 }
+const keyboardShown = () => /mInputShown=true/.test(shell("dumpsys input_method"));
+/** Tap keys of Android's own keyboard, on a 1080 x 2400 screen. "<" is Delete. */
+function tapKeys(keys) {
+	const rows = [["qwertyuiop", 60, 1715], ["asdfghjkl", 113, 1865], ["zxcvbnm", 220, 2015], [" ", 595, 2175], ["<", 997, 2015]];
+	for (const key of keys) {
+		const [row, x, y] = rows.find(([letters]) => letters.includes(key));
+		shell(`input tap ${x + row.indexOf(key) * 107} ${y}`);
+	}
+}
 const composer = '[data-testid="composer"] [data-file-path-input]';
 const typed = () => page((field) => document.querySelector(field).innerText.replace(/\s+/g, " ").trim(), composer);
 async function type(text) {
@@ -187,6 +196,10 @@ async function type(text) {
 		}
 		root.focus();
 	}, composer);
+	// While it starts, the phone's keyboard misses letters and then corrects the
+	// rest of the word. Nobody can tap its keys before it is there.
+	await until("the keyboard", keyboardShown, 30);
+	await delay(1000);
 	adb("shell", "input", "text", text.replaceAll(" ", "%s"));
 	await until("typed text", async () => (await typed()).endsWith(text.split(" ").at(-1)));
 }
@@ -307,21 +320,28 @@ try {
 	await delay(600);
 	screenshot("drawer");
 	// The keyboard takes the first Back press while it is open.
-	if (/mInputShown=true/.test(shell("dumpsys input_method"))) { adb("shell", "input", "keyevent", "BACK"); await delay(500); }
+	if (keyboardShown()) { adb("shell", "input", "keyevent", "BACK"); await delay(500); }
 	adb("shell", "input", "keyevent", "BACK");
 	await until("Back to close the drawer", () => page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width === 0));
 	assert.equal(await page(() => location.pathname), chat);
 	pass("Back closes the drawer and stays in the lesson");
 
-	await feature("the text field stays above the keyboard", async () => {
+	await feature("the text field stays above the keyboard, and its keys type and delete", async () => {
 		await tap("Ask, answer.*");
-		await until("the keyboard", () => /mInputShown=true/.test(shell("dumpsys input_method")), 30);
+		await until("the keyboard", keyboardShown, 30);
 		const room = () => page((field) => ({ height: innerHeight, bottom: document.querySelector(field).closest('[data-testid="composer"]').getBoundingClientRect().bottom, top: document.querySelector(field).getBoundingClientRect().top }), composer);
 		await until("room for the keyboard", async () => (await room()).height < 600, 15);
 		await delay(1500);
 		screenshot("keyboard");
 		const { height, bottom, top } = await room();
 		assert.ok(top > 0 && bottom <= height, `the field is at ${top} to ${bottom} of ${height}`);
+		// Typing on the screen composes, suggests and corrects whole words.
+		tapKeys("teach me light ");
+		await until("the tapped words", async () => (await typed()).toLowerCase() === "teach me light", 20).catch(async (error) => { throw new Error(`typed "${await typed()}"\n${await page(() => window.typing?.join("\n"))}`, { cause: error }); });
+		tapKeys("<<<<<<");
+		await until("Delete to remove the last word", async () => (await typed()).toLowerCase() === "teach me", 20).catch(async (error) => { throw new Error(`left "${await typed()}"`, { cause: error }); });
+		tapKeys(" <<<<<<<<<");
+		await until("an empty field", async () => (await typed()) === "", 20).catch(async (error) => { throw new Error(`left "${await typed()}"`, { cause: error }); });
 		adb("shell", "input", "keyevent", "BACK");
 		await until("the keyboard to close", async () => (await room()).height > 700, 15);
 	});
@@ -337,6 +357,12 @@ try {
 			await delay(1200);
 			screenshot(`settings-${name}`);
 			const wide = await page(() => {
+				const dialog = document.querySelector('[data-testid="settings-dialog"]');
+				const sideways = [...dialog.querySelectorAll("*")].filter((element) => element.dataset.testid !== "settings-nav" && /auto|scroll/.test(getComputedStyle(element).overflowX) && element.scrollWidth > element.clientWidth + 1);
+				const spills = [...dialog.querySelectorAll("button, [data-testid^=row-]")].filter((element) => element.getBoundingClientRect().width && getComputedStyle(element).overflowX === "visible" && element.scrollWidth > element.clientWidth + 2);
+				if (sideways.length || spills.length) return [...sideways, ...spills].map((element) => `too wide: ${(element.innerText || element.className).slice(0, 60)}`).slice(0, 5);
+				const current = dialog.querySelector('[data-testid="settings-nav"] [aria-current=true]').getBoundingClientRect();
+				if (current.left < 0 || current.right > innerWidth) return ["the open section's own button"];
 				const scrolls = (element) => { for (let parent = element.parentElement; parent; parent = parent.parentElement) if (/auto|scroll/.test(getComputedStyle(parent).overflowX) && parent.scrollWidth > parent.clientWidth + 1 && parent.clientWidth < innerWidth) return true; return false; };
 				return [...document.querySelectorAll("button, input, select, textarea, p, h1, h2, h3, label")].filter((element) => {
 					const box = element.getBoundingClientRect();

@@ -6,7 +6,7 @@ import { PaperclipIcon } from "lucide-react";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
-import { ANDROID_FILES_EVENT } from "@/components/android";
+import { ANDROID_FILES_EVENT, useAndroid } from "@/components/android";
 import { BROWSER_NOTICE } from "@/components/file-path-drop-zone";
 import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "./interaction-layers";
 import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
@@ -50,7 +50,6 @@ function useDesktopPaths(): boolean {
 	return useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile), () => false);
 }
 
-const useAndroid = () => useSyncExternalStore(noSubscribe, () => Boolean(window.LHAndroid), () => false);
 
 /** The choice menu owns Escape with the same layer law as MenuShell, while
  * retaining its paperclip/composer-specific geometry. Mount separately so a

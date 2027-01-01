@@ -1,16 +1,13 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useAndroid } from "@/components/android";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "./controls.tsx";
-
-const noSubscribe = () => () => {};
 
 /** Android app only: learning records as one file the person keeps. Android's
  * own backup stops at 25 MB, and removing the app deletes its records. */
 export function AndroidRecords() {
-	const android = useSyncExternalStore(noSubscribe, () => Boolean(window.LHAndroid), () => false);
-	if (!android) return null;
+	if (!useAndroid()) return null;
 	return (
 		<SettingsRow
 			label="Learning records"
