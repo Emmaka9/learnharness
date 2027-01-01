@@ -204,9 +204,9 @@ function explain(error) {
 	quiet(() => screenshot("failure"));
 	console.error(`On screen: ${quiet(() => { onScreen("-"); return [...shell("cat /sdcard/ui.xml").matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((match) => match[1]).join(" | ").slice(0, 1500); })}`);
 	console.error("The last model requests:");
-	for (const { messages, tools = [] } of requests.slice(-8)) {
+	for (const { messages, tools = [] } of requests.slice(-4)) {
 		const last = messages.at(-1);
-		console.error(`   ${messages.length} messages, tools ${tools.map((tool) => tool.function?.name).join(" ").slice(0, 120)}; last ${last.role}: ${textOf(last.content).replace(/\s+/g, " ").slice(-300)}`);
+		console.error(`   ${messages.length} messages, ${tools.length} tools; last ${last.role}: ${textOf(last.content).replace(/\s+/g, " ").slice(-200)}`);
 	}
 	console.error(quiet(() => adb("logcat", "-d", "-v", "time")).split("\n")
 		.filter((line) => /LearnHarness|:demo|cr_|chromium|E.AndroidRuntime/.test(line) && !/simple_(file|index)/.test(line)).slice(-60).map((line) => line.slice(0, 300)).join("\n"));
@@ -302,8 +302,7 @@ try {
 		await page(() => [...document.querySelectorAll('[data-testid="attachment-popup"] button')].find((button) => button.textContent === "Folder").click());
 		await delay(3000);
 		if (!onScreen("Notes")) {
-			await tap("Show roots");
-			await tap("Downloads");
+			await tap("Download");
 		}
 		await tap("Notes");
 		await tap("Use this folder");
@@ -325,12 +324,20 @@ try {
 		assert.match(runs.at(-1), /PASSED/);
 		assert.match(runs.at(-1), /"moving":\s*true/, "animations must run during the test");
 		assert.match(runs.at(-1), /"origin":\s*"null"/, "a demo must not share the app's origin");
-		await until("the demo card", () => page(() => !!document.querySelector("iframe")), 60);
+		await until("the demo in the lesson", () => page(() => { const open = document.querySelector('[data-testid="demo-preview"]:not([disabled])'); open?.click(); return !!open; }), 60);
+		const width = await until("the demo on screen", () => page(() => document.querySelector('[data-testid="demo-iframe"]')?.getBoundingClientRect().width), 30);
+		assert.ok(width > 300, `the demo is only ${width} px wide`);
 		await delay(2000);
 		screenshot("demo");
+		adb("shell", "input", "keyevent", "BACK");
+		await until("Back to close the demo", () => page(() => !(document.querySelector('[data-testid="demo-iframe"]')?.getBoundingClientRect().width > 0)), 15);
 	});
 
 	if (!translated) await feature("a Python exercise is checked on the phone", async () => {
+		await page(async () => {
+			const response = await fetch("/api/plugins/coding-questions", { method: "PUT", headers: { "content-type": "application/json" }, body: '{"enabled":true}' });
+			if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+		});
 		await newLesson("give an exercise");
 		await until("the exercise", () => page(() => !!document.querySelector('[data-testid="plugin-question-dock"] [aria-label="Code answer"]')), 60);
 		await delay(1500);
@@ -354,7 +361,7 @@ try {
 		await newLesson("talk slowly");
 		await shown("word2 ", 60);
 		const slowLesson = await page(() => location.pathname);
-		assert.match(shell("dumpsys power"), /PARTIAL_WAKE_LOCK\s+'LearnHarness:work'/, "the phone must stay awake for a reply");
+		assert.ok(/LearnHarness:work/.test(shell("dumpsys power | grep PARTIAL_WAKE_LOCK")), "the phone must stay awake for a reply");
 		adb("shell", "input", "keyevent", "HOME");
 		adb("shell", "input", "keyevent", "SLEEP");
 		shell("dumpsys battery unplug");
@@ -369,7 +376,7 @@ try {
 		url = await connect();
 		assert.equal(await page(() => location.pathname), slowLesson);
 		await shown("finished slowly.", 60);
-		await until("the wake lock to go", () => !/LearnHarness:work/.test(shell("dumpsys power").match(/Wake Locks: size=[\s\S]*?\n\n/)?.[0] ?? ""), 45);
+		await until("the wake lock to go", () => !/^\s*PARTIAL_WAKE_LOCK\s+'LearnHarness:work'/m.test(shell("dumpsys power")), 45);
 	});
 	console.log(`   memory: app ${memory(APP).toFixed(0)} MB, server ${memory(serverPids()[0]).toFixed(0)} MB`);
 
@@ -428,7 +435,7 @@ try {
 		url = await connect();
 		await until("an empty app", () => page(async () => !(JSON.stringify(await (await fetch("/api/chats")).json()).includes("chat_"))), 60);
 		await page(() => window.LHAndroid.restoreRecords());
-		await tap("LearnHarness .*\\.zip");
+		await tap("LearnHarness [0-9-]+\\.zip");
 		await tap("Replace");
 		await delay(3000);
 		await connect();
