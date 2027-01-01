@@ -182,8 +182,10 @@ async function type(text) {
 const press = () => page(() => document.querySelector('[data-testid="composer"] button[aria-label="Send"], button[aria-label="Start session"]').click());
 async function newLesson(text) {
 	await page(() => { location.href = "/chat/new"; });
-	await until("the composer", () => page((field) => location.pathname === "/chat/new" && document.readyState === "complete" && !!document.querySelector(field) && !document.querySelector('[data-testid^="setup-cta"]'), composer));
-	await delay(1000);
+	await until("the composer", () => page((field) => location.pathname === "/chat/new" && document.readyState === "complete" && !document.querySelector('[data-testid^="setup-cta"]')
+		// The server sends the field before React takes it over.
+		&& Object.keys(document.querySelector(field) ?? {}).some((key) => key.startsWith("__reactProps")), composer));
+	await delay(1500);
 	await type(text);
 	assert.equal(await typed(), text, "no typed letter may be lost");
 	await press();
