@@ -327,7 +327,8 @@ try {
 	});
 
 	await feature("every settings page fits the screen", async () => {
-		await page(() => { location.href = "/settings"; });
+		await page(() => document.querySelector('[aria-label="Open sidebar"]').click());
+		await until("the way to Settings", () => page(() => { const button = [...document.querySelectorAll('[data-lh-panel="sidebar"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "settings"); button?.click(); return !!button; }), 10);
 		const sections = () => page(() => [...document.querySelectorAll('[data-testid="settings-nav"] button')].map((button) => button.dataset.testid));
 		await until("the settings", async () => (await sections()).length > 3, 60);
 		for (const id of await sections()) {
@@ -345,8 +346,10 @@ try {
 			if (wide.length) console.error(`   ${name}: off the screen: ${wide.join(" | ")}`);
 			assert.equal(wide.length, 0, `${name} must fit`);
 		}
-		await page((route) => { location.href = route; }, chat);
-		await shown("Photosynthesis turns light into", 60);
+		adb("shell", "input", "keyevent", "BACK");
+		await until("Back to close Settings", () => page(() => !document.querySelector('[data-testid="settings-nav"]')), 15);
+		if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) adb("shell", "input", "keyevent", "BACK");
+		assert.equal(await page(() => location.pathname), chat);
 	});
 
 	await feature("a folder is attached with everything in it", async () => {
