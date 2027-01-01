@@ -204,4 +204,4 @@ jobs:
           cd out
           zip -qr android-smoke.zip android-smoke-* || echo none > android-smoke.zip
           gh release delete "$TAG" --yes || true
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Android build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Unsigned test build." $(ls learnharness-android-arm64-unsigned/*.apk) android-smoke.zip
+          gh release create "$TAG" --draft --title "Android build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Unsigned test build of $GITHUB_SHA." $(ls learnharness-android-arm64-unsigned/*.apk) android-smoke.zip
