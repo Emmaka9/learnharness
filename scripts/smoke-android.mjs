@@ -395,16 +395,25 @@ try {
 		if (crashed) { await delay(3000); launch(); await connect(); await page((path) => { location.href = path; }, chat); await delay(4000); }
 		else if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(800); }
 	}
-	const a11y = () => quiet(() => shell("dumpsys accessibility")).match(/(?:touchExplorationEnabled|isUiAutomation|Ui Automation|Enabled services)[^\n]*/gi)?.slice(0, 4).join(" | ");
-	console.log(`webview ${shell("dumpsys webviewupdate | grep -m1 'Current WebView'")}; ${a11y()}`);
-	for (let n = 1; n <= 3; n++) await round(`visit+back, no accessibility ${n}`, { visit: 500, close: "back" });
-	onScreen("-");
-	console.log(a11y());
-	for (let n = 1; n <= 3; n++) await round(`visit+back, after uiautomator ${n}`, { visit: 500, close: "back" });
-	for (let n = 1; n <= 3; n++) { onScreen("-"); await round(`back only, fresh uiautomator ${n}`, { visit: 0, close: "back" }); }
-	for (let n = 1; n <= 3; n++) { onScreen("-"); await round(`visit+back, fresh uiautomator ${n}`, { visit: 500, close: "back" }); }
-	for (let n = 1; n <= 3; n++) { onScreen("-"); await round(`visit+page escape, fresh uiautomator ${n}`, { visit: 500, close: "escape" }); }
-	console.log(quiet(() => adb("logcat", "-d", "-b", "crash", "-v", "raw")).split("\n").filter((line) => !/^\s*$/.test(line)).slice(0, 160).map((line) => line.slice(0, 220)).join("\n"));
+	const variants = {
+		"as it is": "",
+		"no content-visibility": "*, *::before, *::after { content-visibility: visible !important; }",
+		"no container queries": "* { container-type: normal !important; container-name: none !important; }",
+		"no field-sizing": "* { field-sizing: fixed !important; }",
+		"no backdrop-filter": "*, *::before, *::after { backdrop-filter: none !important; }",
+		"no animation": "*, *::before, *::after { animation: none !important; transition: none !important; }",
+	};
+	const count = {};
+	const stop = Date.now() + 11 * 60_000;
+	for (let n = 1; n <= 9 && Date.now() < stop; n++) for (const [name, css] of Object.entries(variants)) {
+		await page((css) => { document.getElementById("probe")?.remove(); const style = document.createElement("style"); style.id = "probe"; style.textContent = css; document.head.append(style); }, css);
+		const before = crashes();
+		await round(name, { visit: 150, close: "back" });
+		count[name] ??= [0, 0];
+		count[name][0] += crashes() > before ? 1 : 0;
+		count[name][1]++;
+	}
+	for (const [name, [crashed, all]] of Object.entries(count)) console.log(`RESULT ${name}: ${crashed} of ${all} crashed`);
 	process.exit(0);
 
 	await feature("the text field stays above the keyboard, and its keys type and delete", async () => {
