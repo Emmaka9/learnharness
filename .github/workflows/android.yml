@@ -150,6 +150,12 @@ jobs:
           ln -s liblhnode.so python3
           cp "$GITHUB_WORKSPACE"/android/test/native.cjs .
           tar -cf ../native.tar .
+      - if: matrix.abi == 'arm64-v8a'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-arm64
+          path: ${{ runner.temp }}/native.tar
+          retention-days: 3
       # On-device dictation with the model the app downloads.
       - if: matrix.abi == 'x86_64'
         run: |
@@ -184,6 +190,36 @@ jobs:
         with:
           name: android-smoke-${{ matrix.abi }}
           path: android-smoke
+
+  # The phone build's native parts on a real arm64 processor. Termux's image
+  # has Android's own C library and linker, without the rest of Android.
+  arm64-native:
+    name: Native parts on arm64
+    needs: apk
+    if: ${{ !cancelled() && needs.apk.result != 'skipped' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-arm64
+      - run: |
+          mkdir -p native/model && tar -xf native.tar -C native && chmod 755 native/liblhnode.so
+          cd native/model
+          for file in tokens.txt decoder.int8.onnx joiner.int8.onnx encoder.int8.onnx; do curl -sSfLO "$MODEL/$file"; done
+          curl -sSfL -o speech.wav "$MODEL/test_wavs/en.wav"
+          cd ../.. && chmod -R a+rwX native
+      - run: |
+          docker run --rm -v "$PWD/native:/data/local/tmp/native" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
+            cd /data/local/tmp/native; uname -m; ls /system/lib64 /system/fonts 2>&1 | tr "\n" " "; echo
+            export TMPDIR=$PWD PATH=/system/bin:/data/data/com.termux/files/usr/bin
+            failed=
+            for part in sqlite fork forkbusy canvas speech python dictation; do
+              timeout 120 ./liblhnode.so native.cjs $part 2>&1 || { echo "FAILED - $part"; failed=1; }
+            done
+            test -z "$failed"'
 
   # Newer phones use memory pages of 16 KB, and refuse native code built for 4 KB.
   large-pages:
