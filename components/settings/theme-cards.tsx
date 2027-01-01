@@ -39,7 +39,7 @@ function Preview({ theme }: { theme: Theme }) {
 	return (
 		<span
 			aria-hidden
-			className="flex h-11 items-center justify-between rounded-md border px-3"
+			className="flex h-11 w-full items-center justify-between rounded-md border px-3"
 			style={{ background: c.background, borderColor: c.border }}
 		>
 			<span className="font-prose text-xl font-semibold" style={{ color: c.text }}>
@@ -154,7 +154,7 @@ export function ThemeCards({
 								)}
 							>
 								<Preview theme={theme} />
-								<span className={cn("flex items-center justify-between gap-2", !theme.builtin && "pr-6")}>
+								<span className={cn("flex w-full items-center justify-between gap-2", !theme.builtin && "pr-6")}>
 									<span className="flex min-w-0 items-center gap-1.5 font-prose text-base">
 										{selected && <CheckIcon className="size-3.5 shrink-0" strokeWidth={2.5} />}
 										<span className="truncate">{theme.name}</span>
