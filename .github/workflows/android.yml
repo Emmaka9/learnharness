@@ -286,14 +286,15 @@ jobs:
           gh release delete "$TAG" --yes || true
           gh release create "$TAG" --draft --title "Android build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Unsigned test build of $GITHUB_SHA." $(ls learnharness-android-arm64-unsigned/*.apk) android-smoke.zip
 
-  # The app is signed outside GitHub, where the key is. Once the signed APK is
-  # added to the draft, run this job again to check exactly that file.
+  # The app is signed outside GitHub, where the key is. This waits a while for its
+  # signature (the APK Signing Block, in base64) in the draft's notes, joins the
+  # two, and checks exactly the APK that people install.
   signed:
     name: Check the signed APK
     if: always() && needs.draft.result == 'success'
     needs: draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
     env:
@@ -303,7 +304,22 @@ jobs:
     steps:
       - id: find
         run: |
-          gh release download "$TAG" --pattern 'LearnHarness-*.apk' --dir signed || { echo "::notice::No signed APK yet"; exit 0; }
+          for i in $(seq 90); do
+            gh release view "$TAG" --json body --jq .body | sed -n 's/^Signature: //p' | tr -d '\r' | base64 -d > block
+            test -s block && break
+            sleep 20
+          done
+          test -s block || { echo "::notice::Not signed yet"; exit 0; }
+          gh release download "$TAG" --pattern '*-unsigned.apk' --output unsigned.apk
+          mkdir signed
+          python3 - <<'PYTHON'
+          import pathlib, struct
+          apk, block = (pathlib.Path(name).read_bytes() for name in ("unsigned.apk", "block"))
+          end = apk.rindex(b"PK\x05\x06")
+          at, = struct.unpack_from("<I", apk, end + 16)
+          pathlib.Path("signed/LearnHarness.apk").write_bytes(
+              apk[:at] + block + apk[at:end + 16] + struct.pack("<I", at + len(block)) + apk[end + 20:])
+          PYTHON
           tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           "$tools/apksigner" verify --verbose --print-certs signed/*.apk
           "$tools/zipalign" -c -P 16 4 signed/*.apk && echo aligned
