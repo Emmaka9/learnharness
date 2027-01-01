@@ -78,11 +78,16 @@ function nextTurn({ messages, tools = [] }) {
 		if (!translated && results.length === 0) return call("query_sessions", { sql: "SELECT 41 + 1 AS answer" });
 		return { content: `Session query returned ${JSON.stringify(results.at(-1)?.content ?? "nothing").slice(0, 400)}. Photosynthesis turns light into **sugar**: $E = mc^2$.` };
 	}
-	if (/show a demo/.test(said)) return results.length === 0 ? call("demo", { title: "Moving dots", brief: "A moving dot." }) : { content: "A demo is on its way." };
-	if (/give an exercise/.test(said)) {
-		if (results.length === 0) return call("plan_init", { mermaid: "graph TD\n  adding[Adding] --> functions[Functions]\n" });
-		if (results.length === 1) return call("coding_question", EXERCISE);
-		return { content: "Try it." };
+	// Demos and exercises belong to the lesson, which starts once the opening
+	// questions are concluded and the plan is drawn.
+	const asked = messages.filter((message) => message.role === "user").map((message) => textOf(message.content)).join("\n");
+	const called = (name) => messages.some((message) => message.tool_calls?.some((each) => each.function.name === name));
+	if (/show a demo|give an exercise/.test(asked)) {
+		if (has("probe_done") && !called("probe_done")) return call("probe_done", { assessment: { strands: [{ strand: "adding", assessment: "Adds reliably." }] } });
+		if (has("plan_init") && !called("plan_init")) return call("plan_init", { mermaid: "graph TD\n  adding[Adding] --> functions[Functions]\n" });
+		if (/show a demo/.test(asked) && has("demo") && !called("demo")) return call("demo", { title: "Moving dots", brief: "A moving dot." });
+		if (/give an exercise/.test(asked) && has("coding_question") && !called("coding_question")) return call("coding_question", EXERCISE);
+		return { content: "Have a look." };
 	}
 	if (/talk slowly/.test(said)) return { slowly: 75 };
 	return { content: "Synthetic reply." };
