@@ -15,7 +15,7 @@ export function connectAndroidShell(running = () => {
 	return jobs.length + pluginWorkers.length + extractions.length > 0 || localSttDownloading();
 }): void {
 	const shell = androidShell();
-	if (!shell) return;
+	if (!shell) return; // not process.platform: the build replaces that with its own
 	const turns = new Set<string>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let sentAt = 0; // 0: the app believes nothing runs
