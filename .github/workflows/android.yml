@@ -267,60 +267,30 @@ jobs:
           name: android-smoke-16k
           path: android-smoke
 
-  # A private draft on this repository, never a published release. Each run
-  # replaces the last one of its branch.
-  draft:
-    name: Save the APK as a draft release
-    # Also after a failed test, for its screenshots.
-    if: always() && github.event_name == 'push' && needs.apk.result != 'skipped'
-    needs: [apk, large-pages]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: android-build-${{ github.ref_name }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: out
-      - run: |
-          cd out
-          zip -qr android-smoke.zip android-smoke-* || echo none > android-smoke.zip
-          gh release delete "$TAG" --yes || true
-          gh release create "$TAG" --draft --title "Android build ${{ github.run_number }} (${{ github.ref_name }})" --notes "Unsigned test build of $GITHUB_SHA." $(ls learnharness-android-arm64-unsigned/*.apk) android-smoke.zip
-
-  # The app is signed outside GitHub, where the key is. This waits a while for its
-  # signature (the APK Signing Block, in base64) in the draft's notes, joins the
-  # two, and checks exactly the APK that people install.
+  # The app is signed outside GitHub, where the key is. A commit that says
+  # [signature only] brings the signature in android/signature.txt: the number of
+  # the run that built the APK, then its APK Signing Block in base64. This joins
+  # the two and checks exactly the APK that people install.
   signed:
     name: Check the signed APK
-    if: always() && needs.draft.result == 'success'
-    needs: draft
+    if: contains(github.event.head_commit.message, '[signature only]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      TAG: android-build-${{ github.ref_name }}
     steps:
-      - id: find
-        run: |
-          for i in $(seq 90); do
-            gh release view "$TAG" --json body --jq .body | sed -n 's/^Signature: //p' | tr -d '\r' | base64 -d > block
-            test -s block && break
-            sleep 20
-          done
-          test -s block || { echo "::notice::Not signed yet"; exit 0; }
-          gh release download "$TAG" --pattern '*-unsigned.apk' --output unsigned.apk
+      - uses: actions/checkout@v7
+      - run: |
+          gh run download "$(head -1 android/signature.txt)" --name learnharness-android-arm64-unsigned --dir unsigned
+          tail -n +2 android/signature.txt | base64 -d > block
           mkdir signed
           python3 - <<'PYTHON'
           import pathlib, struct
-          apk, block = (pathlib.Path(name).read_bytes() for name in ("unsigned.apk", "block"))
+          apk, block = next(pathlib.Path("unsigned").glob("*.apk")).read_bytes(), pathlib.Path("block").read_bytes()
           end = apk.rindex(b"PK\x05\x06")
           at, = struct.unpack_from("<I", apk, end + 16)
           pathlib.Path("signed/LearnHarness.apk").write_bytes(
@@ -331,15 +301,12 @@ jobs:
           "$tools/zipalign" -c -P 16 4 signed/*.apk && echo aligned
           "$tools/aapt2" dump badging signed/*.apk | grep -E "^package|sdkVersion|targetSdk|native-code|uses-permission"
           sha256sum signed/*.apk
-          echo "found=true" >> "$GITHUB_OUTPUT"
       - name: Allow hardware acceleration
-        if: steps.find.outputs.found
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - if: steps.find.outputs.found
-        uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
@@ -351,5 +318,3 @@ jobs:
             adb install signed/*.apk
             adb shell am start -W -n ai.learnharness.android/.MainActivity
             for i in $(seq 60); do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -qi "Start session" && echo "The home page is on screen" && break; sleep 5; test $i -lt 60; done
-            adb exec-out screencap -p > signed.png
-            gh release upload "$TAG" signed.png --clobber
