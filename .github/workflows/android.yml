@@ -18,7 +18,44 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
+  # For a commit that changes only the device test and says [smoke only]: run
+  # it on the last x86_64 build instead of building again.
+  smoke:
+    name: Test the last build again
+    if: contains(github.event.head_commit.message, '[smoke only]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=learnharness-android-x86_64-debug&per_page=1" --jq '.artifacts[0].workflow_run.id')
+          gh run download "$run" --name learnharness-android-x86_64-debug --dir out
+          ls -l out
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disk-size: 8000M
+          script: LH_SMOKE_UPDATE=out/update.apk node scripts/smoke-android.mjs out/first.apk android-smoke
+
   checks:
+    if: ${{ !contains(github.event.head_commit.message, '[smoke only]') }}
     name: Typecheck, tests, lint, and compile the app
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -46,6 +83,7 @@ jobs:
         run: npm test
 
   apk:
+    if: ${{ !contains(github.event.head_commit.message, '[smoke only]') }}
     name: Build and test the APK (${{ matrix.abi }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -80,6 +118,7 @@ jobs:
       - run: gradle -p android --no-daemon assembleDebug
         env:
           LH_ANDROID_BUILD: "1"
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/update.apk"
 
       # The phone build. Unsigned: the signing key is not in this repository.
       - if: matrix.abi == 'arm64-v8a'
@@ -97,7 +136,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: learnharness-android-x86_64-debug
-          path: ${{ runner.temp }}/first.apk
+          path: |
+            ${{ runner.temp }}/first.apk
+            ${{ runner.temp }}/update.apk
           retention-days: 3
           if-no-files-found: error
 
@@ -137,7 +178,7 @@ jobs:
             adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed\"; exit 1; }; done"
             ${{ matrix.abi == 'x86_64' && 'adb push "$RUNNER_TEMP/model" /data/local/tmp/native/ && adb shell "cd /data/local/tmp/native && ./liblhnode.so native.cjs dictation 2>&1 || echo DICTATION-FAILED; rm -rf model"' || 'true' }}
             ${{ matrix.abi == 'arm64-v8a' && 'adb shell "cd /data/local/tmp/native && timeout 60 ./liblhnode.so native.cjs forkbusy 2>&1 || echo forkbusy hangs under translation, as expected"' || 'true' }}
-            ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}LH_SMOKE_UPDATE=android/app/build/outputs/apk/debug/app-debug.apk node scripts/smoke-android.mjs "$RUNNER_TEMP/first.apk" android-smoke
+            ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}LH_SMOKE_UPDATE="$RUNNER_TEMP/update.apk" node scripts/smoke-android.mjs "$RUNNER_TEMP/first.apk" android-smoke
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -186,7 +227,7 @@ jobs:
   draft:
     name: Save the APK as a draft release
     # Also after a failed test, for its screenshots.
-    if: always() && github.event_name == 'push'
+    if: always() && github.event_name == 'push' && needs.apk.result != 'skipped'
     needs: [apk, large-pages]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
