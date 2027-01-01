@@ -203,6 +203,19 @@ function tapKeys(keys) {
 }
 const composer = '[data-testid="composer"] [data-file-path-input]';
 const typed = () => page((field) => document.querySelector(field).innerText.replace(/\s+/g, " ").trim(), composer);
+let keyboardReady = false;
+/** Android gives its keyboard 2.5 seconds for a key. After that the app gets the
+ *  key directly, and the keyboard still types it later: one letter, twice. Only
+ *  its first key is that slow, on a busy emulator, so spend one before testing. */
+async function readyKeyboard() {
+	if (keyboardReady) return;
+	keyboardReady = true;
+	adb("shell", "input", "text", "a");
+	await until("the keyboard's first letter", typed, 30);
+	await delay(4000);
+	await until("an empty field", async () => { if (!await typed()) return true; adb("shell", "input", "keyevent", "DEL"); return false; }, 30);
+	await delay(1000);
+}
 async function type(text) {
 	// As a connected keyboard would, without touching the screen first.
 	await until("the app in front", () => front().includes(`${APP}/`), 30);
@@ -218,6 +231,7 @@ async function type(text) {
 	// rest of the word. Nobody can tap its keys before it is there.
 	await until("the keyboard", keyboardShown, 30);
 	await delay(1000);
+	await readyKeyboard();
 	adb("shell", "input", "text", text.replaceAll(" ", "%s"));
 	await until("typed text", async () => (await typed()).endsWith(text.split(" ").at(-1)));
 }
@@ -278,10 +292,6 @@ try {
 	adb("install", apk);
 	adb("reverse", `tcp:${modelPort}`, `tcp:${modelPort}`);
 	quiet(() => adb("logcat", "-c"));
-
-	// A busy emulator releases the test's keys late, and Android then repeats
-	// them as if they were held down.
-	shell("settings put secure key_repeat_enabled 0; settings put secure key_repeat_timeout 10000");
 
 	let started = Date.now();
 	launch();
