@@ -396,17 +396,29 @@ try {
 		else if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(800); }
 	}
 	const variants = {
-		"no style queries": ".lh-composer-layout { container-name: none !important; }",
-		"no dictation container": ".lh-composer-dictation { container-type: normal !important; container-name: none !important; }",
-		"no fit container": ".lh-composer-fit { container-type: normal !important; container-name: none !important; }",
-		"no chat container": ".lh-chat-session-layout { container-type: normal !important; container-name: none !important; }",
-		"no catalog container": "[class*='@container'] { container-type: normal !important; container-name: none !important; }",
-		"no cqi": ".lh-composer-layout { --lh-composer-room: 5rem !important; }",
+		"as it is": "",
+		"no ch": ["(\\d+)ch", "calc($1 * 0.45rem)"],
+		"no rem": ["([\\d.]+)rem", "calc($1 * 16px)"],
+		"no ch or rem": ["(?:([\\d.]+)rem \\+ )(\\d+)ch", "calc($1 * 16px) + calc($2 * 7.2px)"],
+		"no font of its own": ".lh-composer-fit { font: inherit !important; }",
 	};
 	const count = {};
 	const stop = Date.now() + 8 * 60_000;
 	for (let n = 1; n <= 9 && Date.now() < stop; n++) for (const [name, css] of Object.entries(variants)) {
-		await page((css) => { document.getElementById("probe")?.remove(); const style = document.createElement("style"); style.id = "probe"; style.textContent = css; document.head.append(style); }, css);
+		const changed = await page((css) => {
+			for (const style of document.querySelectorAll("style")) if (style.before) { style.textContent = style.before; style.before = undefined; }
+			document.getElementById("probe")?.remove();
+			const style = document.createElement("style"); style.id = "probe"; document.head.append(style);
+			if (typeof css === "string") { style.textContent = css; return 1; }
+			let changed = 0;
+			for (const style of document.querySelectorAll("style")) if (style.textContent.includes("@container lh-composer-fit (width < calc(") && style.textContent.length < 3000) {
+				style.before = style.textContent;
+				style.textContent = style.before.replace(new RegExp(css[0], "g"), css[1]);
+				changed++;
+			}
+			return changed;
+		}, css);
+		if (!changed) console.log(`   ${name}: nothing to change`);
 		const before = crashes();
 		await round(name, { visit: 150, close: "back" });
 		count[name] ??= [0, 0];
