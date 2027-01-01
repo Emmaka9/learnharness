@@ -166,7 +166,7 @@ let nextId = 0;
 function page(fn, ...args) {
 	const id = ++nextId;
 	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => reject(new Error("The page did not answer")), 60_000);
+		const timer = setTimeout(() => reject(new Error("The page did not answer")), 15_000);
 		const onMessage = ({ data }) => {
 			const message = JSON.parse(data);
 			if (message.id !== id) return;
@@ -395,35 +395,49 @@ try {
 		if (crashed) { await delay(3000); launch(); await connect(); await page((path) => { location.href = path; }, chat); await delay(4000); }
 		else if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(800); }
 	}
-	const variants = {
-		"as it is": "",
-		"no ch": ["(\\d+)ch", "calc($1 * 0.45rem)"],
-		"no rem": ["([\\d.]+)rem", "calc($1 * 16px)"],
-		"no ch or rem": ["(?:([\\d.]+)rem \\+ )(\\d+)ch", "calc($1 * 16px) + calc($2 * 7.2px)"],
-		"no font of its own": ".lh-composer-fit { font: inherit !important; }",
-	};
 	const count = {};
-	const stop = Date.now() + 8 * 60_000;
-	for (let n = 1; n <= 9 && Date.now() < stop; n++) for (const [name, css] of Object.entries(variants)) {
-		const changed = await page((css) => {
-			for (const style of document.querySelectorAll("style")) if (style.before) { style.textContent = style.before; style.before = undefined; }
-			document.getElementById("probe")?.remove();
-			const style = document.createElement("style"); style.id = "probe"; document.head.append(style);
-			if (typeof css === "string") { style.textContent = css; return 1; }
-			let changed = 0;
-			for (const style of document.querySelectorAll("style")) if (style.textContent.includes("@container lh-composer-fit (width < calc(") && style.textContent.length < 3000) {
-				style.before = style.textContent;
-				style.textContent = style.before.replace(new RegExp(css[0], "g"), css[1]);
-				changed++;
-			}
-			return changed;
-		}, css);
-		if (!changed) console.log(`   ${name}: nothing to change`);
+	const note = (name, crashed) => { count[name] ??= [0, 0]; count[name][0] += crashed ? 1 : 0; count[name][1]++; };
+	const prepare = (way) => page((way) => {
+		window.changes = [];
+		const mine = [...document.querySelectorAll(".lh-composer-fit > style, head > style.moved")];
+		for (const style of mine) {
+			if (way === "same text, not React's" && !style.frozen) { style.frozen = true; style.textContent = style.textContent; }
+			if (way === "outside the container" && style.parentElement !== document.head) { style.className = "moved"; document.head.append(style); }
+			const look = new MutationObserver(() => window.changes.push(style.textContent.match(/calc\([^)]*\)/g)?.join(" ") ?? "empty"));
+			look.observe(style, { childList: true, characterData: true, subtree: true });
+		}
+		return mine.map((style) => `${style.parentElement.className || "head"}: ${style.textContent.match(/calc\([^)]*\)/g)?.join(" ")}`).join(" || ");
+	}, way);
+	const stop = Date.now() + 7 * 60_000;
+	for (let n = 1; n <= 9 && Date.now() < stop; n++) for (const name of ["as it is", "same text, not React's", "outside the container"]) {
+		if (n > 1 || name !== "as it is") { await page((path) => { location.href = path; }, chat); await delay(3500); await until("the lesson", () => page(() => document.readyState === "complete" && !!document.querySelector('[aria-label="Open sidebar"]')), 30); }
+		await delay(1000);
+		const was = await prepare(name);
 		const before = crashes();
 		await round(name, { visit: 150, close: "back" });
-		count[name] ??= [0, 0];
-		count[name][0] += crashes() > before ? 1 : 0;
-		count[name][1]++;
+		const crashed = crashes() > before;
+		note(name, crashed);
+		console.log(`   ${was}\n   changes: ${crashed ? "unknown" : JSON.stringify(await page(() => window.changes ?? "page replaced"))}`);
+	}
+	// Changing the rules by hand, with Settings closed.
+	for (let n = 1; n <= 4; n++) for (const way of ["inside", "outside"]) {
+		const before = crashes();
+		try {
+			await prepare(way === "inside" ? "as it is" : "outside the container");
+			await page(async () => {
+				const style = document.querySelector(".lh-composer-fit > style, head > style.moved"), text = style.textContent;
+				for (let time = 0; time < 40; time++) {
+					style.textContent = time % 2 ? text : text.replace(/(\d+)ch/g, (_, cells) => `${Number(cells) + 9}ch`);
+					await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20)));
+				}
+			});
+		} catch (error) { console.log(`   ${way}: ${error.message}`); }
+		await delay(500);
+		const crashed = crashes() > before;
+		note(`40 changes by hand, ${way}`, crashed);
+		if (crashed) { await delay(3000); launch(); await connect(); }
+		await page((path) => { location.href = path; }, chat);
+		await delay(4000);
 	}
 	for (const [name, [crashed, all]] of Object.entries(count)) console.log(`RESULT ${name}: ${crashed} of ${all} crashed`);
 	process.exit(0);
