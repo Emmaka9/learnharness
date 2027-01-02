@@ -36,7 +36,7 @@ it("exchanges sessions and settings through the app's own stores", async () => {
 	const heard: string[] = [];
 	after(subscribe((event) => { heard.push("chatId" in event && event.chatId ? `${event.type} ${event.chatId}` : event.type); }));
 	const chat = stores.chatStore.createChat("Tensors");
-	stores.chatStore.saveMessages(chat.id, [{ role: "user", content: "one", timestamp: 1 }]);
+	stores.chatStore.saveMessages(chat.id, [{ id: "u1", role: "user", content: "one", timestamp: 1 }]);
 	stores.settingsStore.writeSettings({ version: 1, appearance: { proseFontSize: 20 }, agent: { fileAccess: { restricted: true, folders: ["/mine"] } } });
 	assert.deepEqual((await post({ action: "choose", folder: "here" })).status, 400);
 	const chosen = await post({ action: "choose", folder: drive });
@@ -52,11 +52,11 @@ it("exchanges sessions and settings through the app's own stores", async () => {
 	fs.writeFileSync(settings, JSON.stringify({ version: 1, appearance: { proseFontSize: 18 } }));
 	await other.sync();
 
+	heard.length = 0;
 	assert.equal(beginTurn(chat.id), true);
 	await post({ action: "sync" });
 	assert.equal(stores.chatStore.getChat(chat.id)!.messages.length, 1, "a running turn keeps its session");
 	endTurn(chat.id);
-	heard.length = 0;
 	await post({ action: "sync" });
 	assert.equal(stores.chatStore.getChat(chat.id)!.messages.length, 2);
 	assert.deepEqual(stores.settingsStore.readSettings(), { version: 1, appearance: { proseFontSize: 18 }, agent: { fileAccess: { restricted: true, folders: ["/mine"] } } });

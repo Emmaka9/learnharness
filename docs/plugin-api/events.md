@@ -65,6 +65,8 @@ export interface ServerEvents {
     "plugins-changed": {
         communityEnabled?: boolean;
     };
+    "settings-changed": Record<string, never>;
+    "sync-changed": Record<string, never>;
     "plugin-message": {
         pluginId: string;
         topic: string;
@@ -94,6 +96,8 @@ export interface ServerEvents {
 - ["side-chats-changed".chatId](#serverevents-side-chats-changedchatid)
 - ["plugins-changed"](#serverevents-plugins-changed)
 - ["plugins-changed".communityEnabled](#serverevents-plugins-changedcommunityenabled)
+- ["settings-changed"](#serverevents-settings-changed)
+- ["sync-changed"](#serverevents-sync-changed)
 - ["plugin-message"](#serverevents-plugin-message)
 - ["plugin-message".pluginId](#serverevents-plugin-messagepluginid)
 - ["plugin-message".topic](#serverevents-plugin-messagetopic)
@@ -257,6 +261,22 @@ Explicit false fences community execution before any refetch.
 
 ```ts
 communityEnabled?: boolean;
+```
+
+### ServerEvents "settings-changed"
+
+The settings, themes or prompts were replaced from a synced folder.
+
+```ts
+"settings-changed": Record<string, never>;
+```
+
+### ServerEvents "sync-changed"
+
+Folder sync started, finished, or met a problem. Refetch GET /api/sync.
+
+```ts
+"sync-changed": Record<string, never>;
 ```
 
 ### ServerEvents "plugin-message"

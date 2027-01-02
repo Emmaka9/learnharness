@@ -137,6 +137,14 @@ export function createFolderSync(deps: FolderSyncDeps) {
 		if (JSON.stringify(status) !== before) deps.onStatus?.();
 	}
 
+	let savedState = "";
+	function saveState(state: State): void {
+		const text = JSON.stringify(state);
+		if (text === savedState) return; // most rounds find nothing new
+		saveJson(stateFile, state);
+		savedState = text;
+	}
+
 	const freshState = (folderId: string): State => ({
 		folderId, deviceId: newDeviceId(), changes: 0, seq: 0, wrote: "", savedAt: 0, cleanedAt: now(), files: {}, contents: {}, waiting: {}, newer: [],
 	});
@@ -437,11 +445,11 @@ export function createFolderSync(deps: FolderSyncDeps) {
 			const savedAt = now();
 			const sealed = sealManifest({ format: SYNC_FORMAT, device: { id: state.deviceId, name: deps.deviceName, app: deps.appVersion }, seq: state.seq + 1, savedAt: new Date(savedAt).toISOString(), files });
 			state = { ...state, seq: state.seq + 1, wrote: sealed.sum, savedAt };
-			saveJson(stateFile, state); // before the folder has it, so a crash between the two is not mistaken for a copy
+			saveState(state); // before the folder has it, so a crash between the two is not mistaken for a copy
 			await shared.write(`${SHARED}/devices/${state.deviceId}.json`, sealed.bytes);
 		}
 		if (complete && now() - state.cleanedAt > DAY_MS) await cleanUp(state, shared, others);
-		saveJson(stateFile, state);
+		saveState(state);
 		report({
 			state: updateNeeded || taken.newer.length ? "update-needed" : "ok", problem: undefined, syncedAt: new Date(now()).toISOString(),
 			arriving: taken.arriving, afterRestart: Object.keys(state.waiting).length,
@@ -574,7 +582,7 @@ export function createFolderSync(deps: FolderSyncDeps) {
 			const state = freshState(folderId);
 			const skip = await noteChanges(state, imported, true);
 			await takeInAll(state, imported, skip);
-			saveJson(stateFile, state);
+			saveState(state);
 		}
 		await round();
 	});
@@ -585,6 +593,7 @@ export function createFolderSync(deps: FolderSyncDeps) {
 		folder = null;
 		fs.rmSync(configFile, { force: true });
 		fs.rmSync(stateFile, { force: true });
+		savedState = "";
 		report({ folder: null, state: "off", problem: undefined, syncedAt: undefined, devices: [], arriving: 0, afterRestart: 0 });
 	});
 
@@ -600,7 +609,7 @@ export function createFolderSync(deps: FolderSyncDeps) {
 			({ files: Object.fromEntries(entries.flatMap(([name, list]) => (list[index] ? [[name, list[index]]] : []))), contents }));
 		await takeInAll(state, sources, await noteChanges(state, sources, false), true);
 		state.waiting = {};
-		saveJson(stateFile, state);
+		saveState(state);
 		fs.rmSync(incomingDirectory, { recursive: true, force: true });
 	});
 
