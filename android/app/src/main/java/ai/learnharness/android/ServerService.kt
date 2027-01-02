@@ -223,8 +223,7 @@ class ServerService : Service() {
 						val call = JSONObject(line.substring(mark.length + 1))
 						val reply = JSONObject().put("id", call.getInt("id"))
 						try {
-							answer(id, call.getString("method"), call.getJSONObject("params"))
-							reply.put("result", true)
+							reply.put("result", answer(id, call.getString("method"), call.getJSONObject("params")))
 						} catch (problem: Exception) {
 							Log.w(TAG, "Call from the server failed", problem)
 							reply.put("error", problem.message ?: problem.toString())
@@ -245,8 +244,8 @@ class ServerService : Service() {
 		return Outcome(started, "The server stopped (code $code).\n\n${tail.joinToString("\n")}")
 	}
 
-	/** What the server may ask of the app (android/server/shell.cjs). */
-	private fun answer(id: Int, method: String, params: JSONObject) {
+	/** What the server may ask of the app (android/server/shell.cjs). Only "folder" has more to say than `true`. */
+	private fun answer(id: Int, method: String, params: JSONObject): Any {
 		when (method) {
 			"busy" -> post(id) {
 				setBusy(params.getBoolean("on"))
@@ -257,9 +256,10 @@ class ServerService : Service() {
 				params.getLong("settleMs"),
 				if (params.has("probe")) params.getString("probe") else null,
 			)
-			"folder" -> SyncFolder.answer(this, params)
+			"folder" -> return SyncFolder.answer(this, params)
 			else -> throw IllegalArgumentException("Unknown call: $method")
 		}
+		return true
 	}
 
 	/** Without this the phone may sleep while it waits for the model. The server renews it. */
