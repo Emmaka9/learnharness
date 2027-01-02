@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CodingTestResult, CodingTests } from "./test-result.ts";
 
-const TIMEOUT_MS = 30_000;
+// Starting Python takes a phone several seconds.
+const TIMEOUT_MS = process.platform === "android" ? 60_000 : 30_000;
 const OUTPUT_LIMIT = 64 * 1024;
 
 function checkAbort(signal?: AbortSignal): void {
@@ -113,7 +114,7 @@ async function observeProcess(
         try {
           await terminate();
           checkAbort(signal);
-          if (timedOut) resolve(result("error", exitCode, "Test process exceeded the 30 second timeout"));
+          if (timedOut) resolve(result("error", exitCode, `Test process exceeded the ${TIMEOUT_MS / 1000} second timeout`));
           else if (launchError) resolve(result("error", null, `Could not launch test process: ${launchError.message}`));
           else if (exitSignal !== null) resolve(result("error", exitCode, `Test process terminated by signal ${exitSignal}`));
           else if (exitCode === null) resolve(result("error", null, "Test process exited without an exit code"));

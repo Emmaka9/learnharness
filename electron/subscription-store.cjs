@@ -31,6 +31,9 @@ function validateState(providerId, state) {
 	if (hasId) validateCredential(providerId, state.credential);
 	return state;
 }
+/** The Android app encrypts stored sign-ins (android/server/shell.cjs). */
+const sealed = (state) => { const text = `${JSON.stringify(state)}\n`; return globalThis.__lhAndroid?.seal(text) ?? text; };
+const unsealed = (text) => JSON.parse(globalThis.__lhAndroid?.open(text) ?? text);
 /** Main-process-only, one independent owner-only file per provider. No recovery writes on corruption. */
 function fileStore(file, providerId, io = fs) {
 	return {
@@ -38,7 +41,7 @@ function fileStore(file, providerId, io = fs) {
 			try {
 				const stat = await io.lstat(file);
 				if (!stat.isFile() || (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || (typeof process.getuid === "function" && stat.uid !== process.getuid())))) throw failure("storage");
-				return validateState(providerId, JSON.parse(await io.readFile(file, "utf8")));
+				return validateState(providerId, unsealed(await io.readFile(file, "utf8")));
 			}
 			catch (error) { if (error.code === "ENOENT") return { version: 1, allowBackgroundUse: true }; throw failure("storage"); }
 		},
@@ -49,7 +52,7 @@ function fileStore(file, providerId, io = fs) {
 			try {
 				await io.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
 				handle = await io.open(temporary, "wx", 0o600);
-				await handle.writeFile(`${JSON.stringify(state)}\n`);
+				await handle.writeFile(sealed(state));
 				await handle.sync(); await handle.close(); handle = null;
 				await io.rename(temporary, file);
 				if (process.platform !== "win32") {
@@ -61,4 +64,4 @@ function fileStore(file, providerId, io = fs) {
 		},
 	};
 }
-module.exports = { PROVIDERS, failure, validateCredential, validateState, safeDomain, safeHttps, fileStore };
+module.exports = { PROVIDERS, failure, validateCredential, validateState, safeDomain, safeHttps, sealed, unsealed, fileStore };

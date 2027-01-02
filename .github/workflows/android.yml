@@ -1,0 +1,232 @@
+name: Android
+
+on:
+  push:
+    branches: ["android-**"]
+  pull_request:
+    paths: ["android/**", "scripts/*android*", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.sha }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  checks:
+    name: Typecheck, tests, lint, and compile the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
+          # Keep downloads from every branch. Without them each run asks Maven for
+          # everything, and Maven refuses some of it when it is busy.
+          cache-read-only: false
+      - run: gradle -p android --no-daemon :app:compileDebugJavaWithJavac
+      - run: npm ci
+      - run: npm run plugins:setup
+      - if: success() || failure()
+        run: npm run typecheck
+      - if: success() || failure()
+        run: npm run lint
+      - if: success() || failure()
+        run: npm test
+
+  apk:
+    name: Build and test the APK (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Phones are arm64. The emulator is x86_64, and can translate arm64.
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.14.3"
+          cache-read-only: false
+      - run: npm ci
+      - run: npm run plugins:setup
+      - run: npm run build
+      - run: node scripts/build-server.mjs
+
+      - run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" node scripts/build-android.mjs --abis ${{ matrix.abi }}
+      - run: |
+          gradle -p android --no-daemon assembleDebug
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/first.apk"
+      # The same app as a newer build, to test an update.
+      - run: gradle -p android --no-daemon assembleDebug
+        env:
+          LH_ANDROID_BUILD: "1"
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/update.apk"
+
+      # The phone build. Unsigned: the signing key is not in this repository.
+      - if: matrix.abi == 'arm64-v8a'
+        run: gradle -p android --no-daemon assembleRelease lintRelease
+        env:
+          LH_ANDROID_BUILD: ${{ github.run_number }}
+      - if: matrix.abi == 'arm64-v8a'
+        uses: actions/upload-artifact@v7
+        with:
+          name: learnharness-android-arm64-unsigned
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - if: matrix.abi == 'x86_64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: learnharness-android-x86_64-debug
+          path: |
+            ${{ runner.temp }}/first.apk
+            ${{ runner.temp }}/update.apk
+          retention-days: 3
+          if-no-files-found: error
+
+      # The package for PDF pages exists only for arm64.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/native" && cd "$RUNNER_TEMP/native"
+          cp "$GITHUB_WORKSPACE"/android/app/generated/jniLibs/${{ matrix.abi }}/*.so .
+          unzip -qo "$GITHUB_WORKSPACE"/android/app/generated/assets/server.zip 'node_modules/@napi-rs/*' 'node_modules/sherpa-onnx-*' 'resvg/*' 'python/*' svg.cjs 'src/server/local-stt/*'
+          ln -s liblhnode.so python3
+          cp "$GITHUB_WORKSPACE"/android/test/native.cjs .
+          tar -cf ../native.tar .
+      - if: matrix.abi == 'arm64-v8a'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-arm64
+          path: ${{ runner.temp }}/native.tar
+          retention-days: 3
+      # On-device dictation with the model the app downloads.
+      - if: matrix.abi == 'x86_64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/model" && cd "$RUNNER_TEMP/model"
+          for file in tokens.txt decoder.int8.onnx joiner.int8.onnx encoder.int8.onnx; do curl -sSfLO "$MODEL/$file"; done
+          curl -sSfL -o speech.wav "$MODEL/test_wavs/en.wav"
+          ls -l
+        env:
+          MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8
+
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          # With four, the speech engine crashes while arm64 code is translated. On
+          # a real arm64 processor it does not: see arm64-native.
+          cores: ${{ matrix.abi == 'arm64-v8a' && 2 || 4 }}
+          ram-size: 4096M
+          disk-size: 8000M
+          script: |
+            adb push "$RUNNER_TEMP/native.tar" /data/local/tmp/native.tar
+            adb shell "mkdir -p /data/local/tmp/native && cd /data/local/tmp/native && tar -xf ../native.tar && chmod 755 liblhnode.so && for part in ${{ matrix.abi == 'arm64-v8a' && 'sqlite fork canvas svg speech' || 'sqlite fork forkbusy svg speech python' }}; do date +%T; timeout 200 ./liblhnode.so native.cjs \$part 2>&1 || { echo \"\$part failed with \$?\"; logcat -d -b crash | tail -60; exit 1; }; done"
+            ${{ matrix.abi == 'x86_64' && 'adb push "$RUNNER_TEMP/model" /data/local/tmp/native/ && adb shell "cd /data/local/tmp/native && ./liblhnode.so native.cjs dictation 2>&1 && rm -rf model"' || 'true' }}
+            ${{ matrix.abi == 'arm64-v8a' && 'LH_SMOKE_TRANSLATED=1 ' || '' }}LH_SMOKE_UPDATE="$RUNNER_TEMP/update.apk" node scripts/smoke-android.mjs "$RUNNER_TEMP/first.apk" android-smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-smoke-${{ matrix.abi }}
+          path: android-smoke
+
+  # The phone build's native parts on a real arm64 processor. Termux's image
+  # has Android's own C library and linker, without the rest of Android.
+  arm64-native:
+    name: Native parts on arm64
+    needs: apk
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-arm64
+      - run: |
+          mkdir -p native/model && tar -xf native.tar -C native && chmod 755 native/liblhnode.so
+          cd native/model
+          for file in tokens.txt decoder.int8.onnx joiner.int8.onnx encoder.int8.onnx; do curl -sSfLO "$MODEL/$file"; done
+          curl -sSfL -o speech.wav "$MODEL/test_wavs/en.wav"
+          cd ../..
+          # The speech engine lists this library and uses nothing from it. Every
+          # phone has it, the image does not.
+          echo | gcc -shared -nostdlib -Wl,-soname,libandroid.so -Wl,-z,max-page-size=16384 -x c - -o libandroid.so
+          chmod -R a+rwX native
+      - run: |
+          docker run --rm -v "$PWD/native:/data/local/tmp/native" -v "$PWD/libandroid.so:/system/lib64/libandroid.so:ro" --entrypoint /system/bin/sh termux/termux-docker:aarch64 -c '
+            cd /data/local/tmp/native; uname -m; ls /system/lib64 /system/fonts 2>&1 | tr "\n" " "; echo
+            export TMPDIR=$PWD PATH=/system/bin:/data/data/com.termux/files/usr/bin
+            failed=
+            for part in sqlite fork forkbusy canvas speech python dictation; do
+              timeout 120 ./liblhnode.so native.cjs $part 2>&1 || { echo "FAILED - $part"; failed=1; }
+            done
+            test -z "$failed"'
+
+  # Newer phones use memory pages of 16 KB, and refuse native code built for 4 KB.
+  large-pages:
+    name: Test on Android 16 with 16 KB pages
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - uses: actions/download-artifact@v8
+        with:
+          name: learnharness-android-x86_64-debug
+          path: out
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis_ps16k
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8000M
+          script: |
+            test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+            node scripts/smoke-android.mjs out/first.apk android-smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-smoke-16k
+          path: android-smoke

@@ -262,6 +262,12 @@ body {
 	container: lh-composer-fit / inline-size;
 	font: var(--text-xs)/var(--text-xs--line-height) var(--font-ui);
 }
+/* Chrome 124, which an Android phone without updates can still have, often
+   crashes when a dialog opens or closes over this container. Chrome 133 does
+   not. Chrome before 129 has the first of these features and not the second. */
+@supports (-webkit-app-region: drag) and (not (interpolate-size: allow-keywords)) {
+	.lh-composer-fit { container: none; }
+}
 
 .lh-composer-layout {
 	container-name: lh-composer-layout;
@@ -1131,6 +1137,21 @@ blockquote[data-streamdown="blockquote"] { padding-left: var(--lh-md-quote-inset
    during motion, so text does not reflow and WCO chrome stays at the edge. */
 .lh-right-panel {
 	width: var(--lh-panel-width);
+}
+/* A phone has no room beside the page: the companion covers it instead. */
+@media (max-width: 639.98px) {
+	.lh-right-panel:not([hidden]) {
+		position: absolute;
+		inset: 0;
+		z-index: 30;
+		width: 100%;
+	}
+	.lh-right-panel:not([hidden]) > [data-right-panel-inner] {
+		width: 100% !important;
+	}
+	.lh-right-panel > [role="separator"] {
+		display: none;
+	}
 }
 /* Paint the divider without giving the collapsing flex item a minimum
    border-box width. A snapped border cannot cancel a CSS pixel of margin

@@ -12,6 +12,7 @@
 ## Development and maintenance
 
 - [Development](development.md) — setup, configuration, safe local work, debugging, and checks.
+- [Android app](../android/README.md) — how the phone app works, what it leaves out, and how to build it.
 - [Plugin authoring](plugin-authoring.md) — public API, local installation, and [release packaging and catalog discovery](plugin-authoring.md#get-your-plugin-discovered).
 - [Architecture](architecture.md) — runtime flows, storage, and integration boundaries.
 - [Prompt composition](../src/agent/prompts/README.md) — source fragments and user overrides.

@@ -42,7 +42,7 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 	onNativeClose?: () => void; onNativeFloat?: () => void;
 }) {
 	const interaction = useInteractionLayers();
-	const { requestedOpen: sidebarRequested } = useSidebar();
+	const { requestedOpen: sidebarRequested, phone } = useSidebar();
 	const id = useId();
 	const nativeRoot = useRef<HTMLDivElement>(null);
 	const overlayProbe = useRef<HTMLDivElement>(null);
@@ -62,6 +62,16 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 	const wanted = columns.length ? columns.map(column => column.width) : [snapshot.preferredWidth ?? geometry.first];
 	const widths = geometry.total ? panelColumnWidths(wanted, geometry.total, geometry.chromeMinimum) : wanted;
 	const sum = (items: readonly number[]) => items.reduce((all, item) => all + item, 0);
+	// Phones show the panel over the page, so Android's Back button hides it.
+	useLayoutEffect(() => {
+		if (!phone || !open || !state) return;
+		const onBack = (event: Event) => {
+			if (event.defaultPrevented) return;
+			event.preventDefault(); state.hide();
+		};
+		window.addEventListener("lh:android-back", onBack);
+		return () => window.removeEventListener("lh:android-back", onBack);
+	}, [phone, open, state]);
 	useLayoutEffect(() => {
 		const element = region.current;
 		const body = element?.parentElement;
@@ -161,7 +171,7 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 		    content, which the state places. Lines between panels take the gaps. */}
 		<div data-right-panel-inner="" className="relative grid h-full min-h-0 shrink-0 gap-x-px"
 			style={{ width: "calc(var(--lh-panel-width) - 1px)", gridTemplateRows: "auto minmax(0, 1fr)",
-				gridTemplateColumns: columns.length > 1 ? widths.map(width => `${width - 1}px`).join(" ") : "minmax(0, 1fr)" }}>
+				gridTemplateColumns: columns.length > 1 ? widths.map(width => phone ? "minmax(0, 1fr)" : `${width - 1}px`).join(" ") : "minmax(0, 1fr)" }}>
 			{columns.map((column, index) => <div key={column.id} data-lh-panel="side" data-right-panel-in={column.id} className="pointer-events-none" style={{ gridColumn: index + 1, gridRow: "1 / 3" }} />)}
 			{state && columns.map((column, index) => {
 				const active = column.entries.find(entry => entry.id === column.active);
