@@ -13,6 +13,7 @@
  * applied — re-importing it reproduces what is on screen.
  */
 
+import { saveBlob } from "@/components/android";
 import { useRef, useState } from "react";
 import { CheckIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -38,7 +39,7 @@ function Preview({ theme }: { theme: Theme }) {
 	return (
 		<span
 			aria-hidden
-			className="flex h-11 items-center justify-between rounded-md border px-3"
+			className="flex h-11 w-full items-center justify-between rounded-md border px-3"
 			style={{ background: c.background, borderColor: c.border }}
 		>
 			<span className="font-prose text-xl font-semibold" style={{ color: c.text }}>
@@ -56,12 +57,7 @@ function Preview({ theme }: { theme: Theme }) {
 
 /** Save a JSON file through a transient object URL (browser + Electron). */
 function downloadJson(filename: string, data: unknown) {
-	const url = URL.createObjectURL(new Blob([`${JSON.stringify(data, null, "\t")}\n`], { type: "application/json" }));
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = filename;
-	a.click();
-	URL.revokeObjectURL(url);
+	saveBlob(filename, new Blob([`${JSON.stringify(data, null, "\t")}\n`], { type: "application/json" }));
 }
 
 /** The Theme row of Settings → Appearance (see the file header). */
@@ -142,7 +138,7 @@ export function ThemeCards({
 					Export JSON
 				</button>
 			</div>
-			<div className="grid grid-cols-3 gap-3">
+			<div className="grid grid-cols-3 gap-3 max-sm:grid-cols-2">
 				{themes.map((theme) => {
 					const selected = theme.id === active.id;
 					return (
@@ -158,7 +154,7 @@ export function ThemeCards({
 								)}
 							>
 								<Preview theme={theme} />
-								<span className={cn("flex items-center justify-between gap-2", !theme.builtin && "pr-6")}>
+								<span className={cn("flex w-full items-center justify-between gap-2", !theme.builtin && "pr-6")}>
 									<span className="flex min-w-0 items-center gap-1.5 font-prose text-base">
 										{selected && <CheckIcon className="size-3.5 shrink-0" strokeWidth={2.5} />}
 										<span className="truncate">{theme.name}</span>

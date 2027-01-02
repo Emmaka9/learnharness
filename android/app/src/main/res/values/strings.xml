@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="app_name">LearnHarness</string>
+	<string name="channel">LearnHarness is running</string>
+	<string name="running">LearnHarness is running</string>
+	<string name="stop">Stop</string>
+	<string name="unpacking">Setting up for the first time.\nThis can take a minute.</string>
+	<string name="starting">Starting…</string>
+	<string name="restarting">Starting again…</string>
+	<string name="stopped">LearnHarness is stopped.</string>
+	<string name="failed">LearnHarness stopped working.</string>
+	<string name="old_webview">Android System WebView on this phone is too old. Update it in the Play Store, then open LearnHarness again.</string>
+	<string name="retry">Start again</string>
+	<string name="copy">Copy details</string>
+	<string name="saved">Saved</string>
+	<string name="save_failed">Could not save the file</string>
+	<string name="wait_for_work">Wait until the current work is done</string>
+	<string name="restore_title">Replace the records on this phone?</string>
+	<string name="restore_message">The lessons, graph and settings in the file take the place of all those on this phone. Your API keys stay.</string>
+	<string name="restore_confirm">Replace</string>
+	<string name="restore_failed">This file could not be restored. Nothing has changed.</string>
+	<string name="restore_too_new">This export is from a newer version. Update LearnHarness first.</string>
+	<string name="attaching">Copying…</string>
+	<string name="attach_failed">Could not attach the file</string>
+	<string name="no_browser">No browser is installed</string>
+</resources>

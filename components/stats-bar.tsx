@@ -98,8 +98,13 @@ export function StatsBar({
 	const rowCells = modelCells + Math.max(thinkingCells, longestThinkingLabel()) + 2;
 	const labeledMicRem = 2.75; // icon, gap and 12px horizontal padding per side
 	const compactStatsRem = hasStats ? 2 : 0; // 20px button + 12px gap
-	const rule = (rem: number, cells: number, px: number, style: string) =>
-		`@container lh-composer-fit (width < calc(${rem}rem + ${cells}ch + ${px}px)) { [data-lh-composer-layout="${scope}"] { ${style} } }`;
+	const rule = (rem: number, cells: number, px: number, style: string) => {
+		const styles = `{ [data-lh-composer-layout="${scope}"] { ${style} } }`;
+		// Chrome before 129 measures the window instead (globals.css says why):
+		// the dock less its two rails, and 0.45rem for a cell of the mono font.
+		return `@container lh-composer-fit (width < calc(${rem}rem + ${cells}ch + ${px}px)) ${styles}
+@supports (-webkit-app-region: drag) and (not (interpolate-size: allow-keywords)) { @media (width < calc(${rem + 3.5 + cells * 0.45}rem + ${px}px)) ${styles} }`;
+	};
 	const queries = [
 		// The full summary can use at most 20 cells and two separator gaps.
 		hasStats && rule(rowRem + labeledMicRem + 1.5, rowCells + 7 + 20, 6, "--lh-composer-stats: compact"),

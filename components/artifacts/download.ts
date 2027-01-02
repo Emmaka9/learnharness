@@ -5,6 +5,8 @@
  * only runs on click.
  */
 
+import { saveBlob } from "../android.ts";
+
 /** Slugify a demo title into a filename stem — lowercase, accents folded,
  *  runs of non-alphanumerics collapsed to "-", trimmed, capped at 64
  *  chars. Empty/fully-symbolic titles fall back to "demo". */
@@ -19,14 +21,7 @@ export function slugFilename(title: string): string {
 	return slug || "demo";
 }
 
-/** Save text (or bytes) as a downloaded file. The blob URL is revoked right
- *  after the click — Chromium keeps the download alive past the revoke. */
+/** Save text (or bytes) as a downloaded file. */
 export function downloadFile(name: string, content: string | Uint8Array<ArrayBuffer>, mime: string): void {
-	const blob = new Blob([content], { type: mime });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = name;
-	a.click();
-	URL.revokeObjectURL(url);
+	saveBlob(name, new Blob([content], { type: mime }));
 }

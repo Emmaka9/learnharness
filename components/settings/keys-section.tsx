@@ -14,6 +14,7 @@ import {
 	type DictationEngineId,
 } from "@/src/core";
 import { Button } from "@/components/ui/button";
+import { useAndroid } from "@/components/android";
 import { SettingsGroup, ThinSelect } from "./controls.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
@@ -207,6 +208,7 @@ export function ProviderSections({ setup, engine, initialRow, navigationRequest,
 	navigationRequest?: number;
 	onClaudeReady?: (ready: boolean) => void;
 }) {
+	const android = useAndroid();
 	const [keys, setKeys] = useState<KeysResponse | null>(null);
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [openRow, setOpenRow] = useState<string | null>(null);
@@ -318,10 +320,11 @@ export function ProviderSections({ setup, engine, initialRow, navigationRequest,
 
 	return <div ref={editorScopeRef} className="contents">
 		<SettingsGroup label="Subscriptions" testid="group-subscriptions"><SubscriptionConnections /></SettingsGroup>
-		<SettingsGroup label="External CLI" testid="group-external-cli">
+		{/* Both are programs for a computer. */}
+		{!android && <SettingsGroup label="External CLI" testid="group-external-cli">
 			<ClaudeCodeInstallationStatus onReadyChange={onClaudeReady} />
 			<AntigravityInstallationStatus />
-		</SettingsGroup>
+		</SettingsGroup>}
 		<SettingsGroup label="Model API keys" testid="group-provider-keys">
 			{loadFailed ? <p role="alert" className="text-xs text-error">Could not load keys. <button type="button" className="underline" onClick={() => void reload()}>Retry</button></p>
 				: !keys && <p role="status" className="text-xs text-muted-foreground">Loading keys…</p>}

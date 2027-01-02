@@ -14,6 +14,7 @@ import { after, before, describe, it } from "node:test";
 import { createPdfReadTools } from "../src/agent/tools/pdf-read.ts";
 import { createAddressCheckedAgent, isPublicAddress, safeFetch } from "../src/agent/tools/safe-fetch.ts";
 import { createWebTools } from "../src/agent/tools/web.ts";
+import { NO_IPV6 } from "./helpers/ipv6.ts";
 
 function server(host: string, handler: http.RequestListener) {
 	const state = { hits: 0, port: 0, close: () => {} };
@@ -21,7 +22,8 @@ function server(host: string, handler: http.RequestListener) {
 		state.hits++;
 		handler(req, res);
 	});
-	return new Promise<typeof state>((resolve) => {
+	return new Promise<typeof state>((resolve, reject) => {
+		srv.once("error", reject);
 		srv.listen(0, host, () => {
 			state.port = (srv.address() as AddressInfo).port;
 			state.close = () => srv.close();
@@ -71,7 +73,7 @@ describe("research fetch tools refuse local destinations", () => {
 	});
 
 	for (const host of ["127.0.0.1", "localhost", "[::ffff:127.0.0.1]"]) {
-		it(`web_fetch refuses http://${host}`, async () => {
+		it(`web_fetch refuses http://${host}`, { skip: host.startsWith("[") && NO_IPV6 }, async () => {
 			const text = await runTool(createWebTools(() => null).web_fetch!, `http://${host}:${target.port}/secret`);
 			assert.match(text, /refusing to connect to a private or local address/);
 			assert.doesNotMatch(text, /internal secret/);
@@ -89,7 +91,7 @@ describe("research fetch tools refuse local destinations", () => {
 });
 
 describe("redirects are checked at every hop", () => {
-	it("an allowed page redirecting to a refused address is stopped before the second request", async () => {
+	it("an allowed page redirecting to a refused address is stopped before the second request", { skip: NO_IPV6 }, async () => {
 		const secret = await server("127.0.0.1", (_req, res) => res.end("internal secret"));
 		const bounce = await server("::1", (_req, res) => {
 			res.writeHead(302, { location: `http://127.0.0.1:${secret.port}/secret` });

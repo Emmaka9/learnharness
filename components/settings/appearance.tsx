@@ -237,6 +237,7 @@ export function AppearanceProvider({
 	const background = colors.background;
 	useEffect(() => {
 		window.lh?.setAppearance?.({ mode, background });
+		window.LHAndroid?.setAppearance(mode === "dark", background);
 	}, [mode, background]);
 
 	const refreshThemes = useCallback(async () => {

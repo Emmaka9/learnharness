@@ -1,5 +1,6 @@
 import path from "node:path";
 import { DICTATION_MODELS_DIR } from "../../../config.ts";
+import { emit } from "../../core/events.ts";
 import type { LocalSttStatus } from "../../core/local-stt.ts";
 import { createLocalSttModel, PARAKEET_V3, type LocalSttModel } from "./model.ts";
 import { createLocalTranscriber, type LocalTranscriber } from "./runtime.ts";
@@ -22,6 +23,10 @@ function localSttDeps(): LocalSttDeps {
 
 const headers = { "Cache-Control": "no-store" };
 
+export function localSttDownloading(): boolean {
+	return localSttDeps().model.status().state === "downloading";
+}
+
 export function localSttStatusResponse(deps: LocalSttDeps = localSttDeps()): Response {
 	const status: LocalSttStatus = { model: { ...deps.model.status(), id: deps.model.spec.id, label: deps.model.spec.label } };
 	return Response.json(status, { headers });
@@ -32,6 +37,7 @@ export function localSttDownloadResponse(deps: LocalSttDeps = localSttDeps()): R
 	if (deps.removal) return Response.json({ error: "Model removal is in progress" }, { status: 409, headers });
 	// Errors and progress are exposed in model status, not this response.
 	deps.model.download().catch(() => {});
+	emit("activity-changed", {}); // the Android app stays awake for it
 	return localSttStatusResponse(deps);
 }
 

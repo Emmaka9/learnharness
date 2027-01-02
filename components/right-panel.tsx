@@ -45,7 +45,7 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 	onNativeClose?: () => void; onNativeFloat?: () => void;
 }) {
 	const interaction = useInteractionLayers();
-	const { requestedOpen: sidebarRequested } = useSidebar();
+	const { requestedOpen: sidebarRequested, phone } = useSidebar();
 	const id = useId();
 	const nativeRoot = useRef<HTMLDivElement>(null);
 	const overlayProbe = useRef<HTMLDivElement>(null);
@@ -62,6 +62,16 @@ export function RightPanelRegion({ regionRef: region, native, nativeThread, nati
 	}, [interaction, region]);
 	const open = snapshot.visible;
 	const active = snapshot.entries.find(entry => entry.id === snapshot.active);
+	// Phones show the panel over the page, so Android's Back button hides it.
+	useLayoutEffect(() => {
+		if (!phone || !open || !state) return;
+		const onBack = (event: Event) => {
+			if (event.defaultPrevented) return;
+			event.preventDefault(); state.hide();
+		};
+		window.addEventListener("lh:android-back", onBack);
+		return () => window.removeEventListener("lh:android-back", onBack);
+	}, [phone, open, state]);
 	useLayoutEffect(() => {
 		const element = region.current;
 		const body = element?.parentElement;

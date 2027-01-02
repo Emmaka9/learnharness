@@ -1,5 +1,5 @@
 import type { PluginBackendContext } from "learnharness-plugin-api";
-import { definition, instructions, practiceInstructions, problemDefinition, readTests } from "./contract.ts";
+import { androidInstructions, definition, instructions, practiceInstructions, problemDefinition, readTests } from "./contract.ts";
 import { runTests } from "./runner.ts";
 
 export function activate(ctx: PluginBackendContext): () => void {
@@ -29,8 +29,9 @@ export function activate(ctx: PluginBackendContext): () => void {
       });
     },
   });
-  const unregisterPracticeInstructions = ctx.registerInstructions({ agents: ["practice"], text: practiceInstructions });
-  const unregisterInstructions = ctx.registerInstructions({ agents: ["teacher"], text: instructions });
+  const onPhone = process.platform === "android" ? androidInstructions : "";
+  const unregisterPracticeInstructions = ctx.registerInstructions({ agents: ["practice"], text: practiceInstructions + onPhone });
+  const unregisterInstructions = ctx.registerInstructions({ agents: ["teacher"], text: instructions + onPhone });
   return () => {
     unregisterInstructions();
     unregisterPracticeInstructions();

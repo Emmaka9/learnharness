@@ -14,6 +14,7 @@ import { useLearnerImageClipboard } from "./learner-image-clipboard";
 import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
+import { PHONE_WIDTH } from "./sidebar";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { NATIVE_SIDE_PANEL, NATIVE_SIDE_PANEL_IDENTITY, rightPanelOrigin } from "./right-panel-state";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
@@ -1977,8 +1978,11 @@ export function Chat({
 		const transcript = context?.scrollRef.current;
 		if (!context || !transcript) return;
 		const target = resolveOverviewTarget(transcript, destination);
-		if (target) jumpToSessionTarget(target, transcript, context);
-	}, []);
+		if (!target) return;
+		// On a phone the panel covers the lesson it points into.
+		if (window.innerWidth < PHONE_WIDTH) findSurfaceBoundary(surfaceTarget)?.rightPanel?.hide();
+		jumpToSessionTarget(target, transcript, context);
+	}, [surfaceTarget]);
 	const transcriptPluginActions = useMemo((): TranscriptPluginActionScope | undefined => {
 		if (!pluginManager || !surfaceTarget) return;
 		const actions = pluginSnapshot.plugins.flatMap(plugin => plugin.phase === "active" && plugin.info.enabled
