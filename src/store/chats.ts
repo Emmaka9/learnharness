@@ -478,6 +478,16 @@ function saveSideAntigravityResume(id: string, thread: SideChatThread, expected:
 	writeChat(record, "metadata", true);
 }
 
+/** A whole session that folder sync brings in (null: deleted elsewhere). Its
+ * caller has checked the text and that nothing uses the session now. */
+export function saveSyncedChat(id: string, wire: string | null): void {
+	if (wire === null) { deleteChat(id); return; }
+	const file = chatFile(id);
+	fs.mkdirSync(PATHS.chats, { recursive: true });
+	try { writeFileAtomicSync(file, wire, { allowInPlaceFallback: true }); }
+	finally { invalidateChatObservers(writeObservers.byFile.get(file)); }
+}
+
 export const chatStore: ChatStore = {
 	createChat,
 	getChat,

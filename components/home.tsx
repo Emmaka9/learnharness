@@ -9,7 +9,8 @@ import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
-import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
+import { useModelSetup, selectedModelUnavailable, openModelPicker, SyncFolderPill, ZeroKeysPill } from "@/components/setup-cta";
+import { useSettingsDialog } from "@/components/settings/settings-dialog";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { DictationNotice } from "@/components/dictation-notice";
 import { useFieldCycle } from "@/components/field-cycle";
@@ -145,6 +146,7 @@ export function Home({
 	// stores slots only; the learner sends the message themselves).
 	const { catalog, configured, zeroKeys } = useModelSetup(initialConfigured);
 	const [setupOpen, setSetupOpen] = useState(false);
+	const { open: openSettings } = useSettingsDialog();
 	// Voice dictation (STT wave, 2026-09-17): finals append at the end of the
 	// topic draft; the strip lives in the stats bar's middle slot.
 	const dictation = useDictation({
@@ -367,7 +369,10 @@ export function Home({
 							/>
 						)}
 						setup={zeroKeys ? (
-							<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
+							<span className="flex flex-wrap justify-center gap-1">
+								<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
+								<SyncFolderPill onOpen={() => openSettings("general")} />
+							</span>
 						) : (
 							!configured && (
 								<button

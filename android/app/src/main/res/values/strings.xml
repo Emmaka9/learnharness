@@ -22,5 +22,6 @@
 	<string name="restore_too_new">This export is from a newer version. Update LearnHarness first.</string>
 	<string name="attaching">Copying…</string>
 	<string name="attach_failed">Could not attach the file</string>
+	<string name="sync_folder_failed">This folder does not let other apps save in it. Choose another one.</string>
 	<string name="no_browser">No browser is installed</string>
 </resources>

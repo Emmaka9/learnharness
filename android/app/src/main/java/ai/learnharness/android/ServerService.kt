@@ -146,6 +146,9 @@ class ServerService : Service() {
 		var log = ""
 		try {
 			Records.settle(this, restore)
+			// The restored records are older than what was synced, which must not read as
+			// "deleted here". Without these notes the next sync joins the two.
+			if (restore) File(noBackupFilesDir, "auth/folder-sync/state.json").delete()
 			if (!Payload.isReady(this)) {
 				post(id) { set(Phase.UNPACKING) }
 				Payload.unpack(this)
@@ -254,6 +257,7 @@ class ServerService : Service() {
 				params.getLong("settleMs"),
 				if (params.has("probe")) params.getString("probe") else null,
 			)
+			"folder" -> SyncFolder.answer(this, params)
 			else -> throw IllegalArgumentException("Unknown call: $method")
 		}
 	}
@@ -302,6 +306,7 @@ class ServerService : Service() {
 				"LH_DATA_DIR" to File(filesDir, "data").path,
 				"LH_AUTH_FILE" to File(auth, "auth.json").path,
 				"LH_ACCESS_COOKIE_SECRET" to token,
+				"LH_DEVICE_NAME" to Build.MODEL,
 				"LH_ANDROID_SERVER" to server.path,
 				"HOME" to home.path,
 				"PATH" to "${programs.path}:/system/bin",

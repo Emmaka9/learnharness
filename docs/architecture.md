@@ -202,10 +202,13 @@ Extraction is the construction writer, not the only mutation: source/session/nod
 | Pending community plugin update (host-owned) | `plugin-updates/<id>.pending` |
 | Terminal community plugin update result (host-owned) | `plugin-updates/<id>.failed` |
 | Keys and custom-endpoint binding | Separate `auth.json`, selected by `LH_AUTH_FILE` |
+| Folder-sync state, and versions it set aside | `folder-sync/` beside `auth.json` |
 
 Adapters use synchronous filesystem operations. JSONL reads skip corrupt/invalid lines; graph derivation merges repeated assertions. Some replacements use temp-file rename, but ordinary whole-file writes are not database transactions. Same-event-loop serialization is not cross-process locking or crash atomicity. Use **one server owner per data/auth profile**.
 
 Chats and graph-family files have separate version guards; absent stamps read as v1, and newer versions are refused. Chat reads also refuse non-object JSON and malformed side-thread or side-message collections without rewriting the file. The sidebar skips refused chats and summaries with a non-string update timestamp without hiding healthy sessions. Positions are rebuildable and unstamped. Settings have their own version/sanitization policy. Format counters are not app versions. Golden fixtures exercise compatibility. Graph-store initialization removes retired ledgers, so importing stores is not a universally read-only inspection method.
+
+[Folder sync](folder-sync.md) exchanges these records with other devices through a shared folder. It writes the local files between turns, through the store where one observes its writes, and announces them like any other change.
 
 `/api/chats/:id/stream` is a turn/view stream. `/api/events` is a separate window-level notification stream: an ephemeral, process-local signal to fetch canonical data. [`SERVER_EVENT_TYPES`](../src/core/events.ts) is the event vocabulary. Consumers debounce and refetch on reconnect; notifications have no durable replay. A live turn's terminal controls settlement adoption so a notification fetch does not overwrite partial state. Settlement signals the end of work, not proof of a successful disk write.
 

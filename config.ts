@@ -160,3 +160,7 @@ export const DICTATION_MODELS_DIR = path.join(/* turbopackIgnore: true */ DATA_R
 export const AUTH_FILE = process.env.LH_AUTH_FILE
 	? path.resolve(/* turbopackIgnore: true */ process.env.LH_AUTH_FILE)
 	: path.join(/* turbopackIgnore: true */ ROOT, "auth.json");
+
+/** What this device has synced with a shared folder, and which folder. Beside
+ * the keys, not in the data folder: a copy of the records must not carry it. */
+export const FOLDER_SYNC_DIR = path.join(/* turbopackIgnore: true */ path.dirname(AUTH_FILE), "folder-sync");

@@ -11,6 +11,7 @@ The app runs the ordinary LearnHarness server on the phone and shows its page. N
 | `DemoService` | Tries out a demo in a WebView that nobody sees, in a process of its own, before the learner gets it. |
 | `Vault` | Keeps the key that encrypts saved API keys and sign-ins, itself encrypted by Android's Keystore. |
 | `Records` | Exports all learning records as one file, and restores them from one. |
+| `SyncFolder` | Lists, reads and writes the folder chosen for [folder sync](../docs/folder-sync.md), for the server. |
 | `server/boot.cjs` | Starts `server.js`, reports when it owns its port, and stops with the app. |
 | `server/shell.cjs` | The server's line to the app: calls such as "try this demo" go out on stdout, answers and the storage key come in on stdin. `src/core/android-shell.ts` is its type. |
 | `server/svg.cjs` | Draws diagrams with Android's fonts. |

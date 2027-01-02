@@ -67,6 +67,7 @@ public class MainActivity extends Activity implements ServerService.Listener {
 	private static final int ASK_MICROPHONE = 4;
 	private static final int PICK_FOLDER = 5;
 	private static final int PICK_EXPORT = 6;
+	private static final int PICK_SYNC_FOLDER = 7;
 
 	/** Asks the page what Back should do: close a dialog, close a panel, or neither. */
 	private static final String BACK =
@@ -366,6 +367,12 @@ public class MainActivity extends Activity implements ServerService.Listener {
 		}
 
 		@JavascriptInterface
+		public void chooseSyncFolder() {
+			runOnUiThread(() -> startForFile(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+				.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), PICK_SYNC_FOLDER));
+		}
+
+		@JavascriptInterface
 		public void exportRecords() {
 			runOnUiThread(() -> {
 				if (ServerService.busy) toast(R.string.wait_for_work);
@@ -439,6 +446,8 @@ public class MainActivity extends Activity implements ServerService.Listener {
 			new Thread(() -> attach(chosen, false), "attach").start();
 		} else if (code == PICK_FOLDER && !chosen.isEmpty()) {
 			new Thread(() -> attach(chosen, true), "attach").start();
+		} else if (code == PICK_SYNC_FOLDER && !chosen.isEmpty()) {
+			new Thread(() -> useSyncFolder(chosen.get(0)), "sync-folder").start();
 		} else if (code == PICK_EXPORT && !chosen.isEmpty()) {
 			confirmRestore(chosen.get(0));
 		} else if (code == SAVE_FILE) {
@@ -494,6 +503,23 @@ public class MainActivity extends Activity implements ServerService.Listener {
 			clear();
 			place = "/"; // the lesson on screen may not be in the export
 			ServerService.restore(this);
+		});
+	}
+
+	/** Keep access to the folder after a restart, and tell the page that asked. */
+	private void useSyncFolder(Uri tree) {
+		JSONArray detail = new JSONArray();
+		try {
+			getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+			detail.put(tree.toString());
+			detail.put(displayName(DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))));
+		} catch (RuntimeException refused) {
+			Log.e(ServerService.TAG, "Could not use the folder", refused);
+			toast(R.string.sync_folder_failed);
+			return;
+		}
+		runOnUiThread(() -> {
+			if (web != null) web.evaluateJavascript("window.dispatchEvent(new CustomEvent('lh:android-sync-folder', { detail: " + detail + " }))", null);
 		});
 	}
 

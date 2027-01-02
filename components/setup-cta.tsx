@@ -79,6 +79,21 @@ export function ZeroKeysPill({ onOpen, inline = false }: { onOpen: () => void; i
 	);
 	return inline ? button : <div className="pointer-events-auto mb-2 flex justify-center">{button}</div>;
 }
+
+/** Before this device has a provider: whoever uses LearnHarness elsewhere can
+ * bring their sessions and settings in first (Settings → General → Sync folder). */
+export function SyncFolderPill({ onOpen }: { onOpen: () => void }) {
+	return (
+		<button
+			type="button"
+			data-testid="setup-cta-sync"
+			onClick={onOpen}
+			className="cursor-pointer rounded-sm px-2 py-1.5 font-ui text-xs text-muted-foreground transition-colors hover:text-foreground"
+		>
+			Use a sync folder
+		</button>
+	);
+}
 /** Pure: the strong slot is pinned to a provider whose key is GONE (owner
  *  interlude, 2026-09-25 — the original deleted-key scenario). The catalog
  *  already knows both halves: slots.strong is the resolved pin, providers[]

@@ -6,6 +6,8 @@ export interface AndroidBridge {
 	attachFiles(): void;
 	/** The same for a whole folder. */
 	attachFolder(): void;
+	/** Android's folder screen, for folder sync. Then sends ANDROID_SYNC_FOLDER_EVENT. */
+	chooseSyncFolder?(): void;
 	/** Save all learning records as one file, through Android's save dialog. */
 	exportRecords(): void;
 	/** Pick such a file, confirm, and put its records in place of the current ones. */
@@ -24,6 +26,8 @@ export const useAndroid = () => useSyncExternalStore(noSubscribe, () => Boolean(
 
 /** `detail`: the paths of the attached files, or folder, on the phone. */
 export const ANDROID_FILES_EVENT = "lh:android-files";
+/** `detail`: the chosen folder's address and its name. */
+export const ANDROID_SYNC_FOLDER_EVENT = "lh:android-sync-folder";
 
 /** Save a blob on click: a download, or Android's save dialog in the app. */
 export function saveBlob(name: string, blob: Blob): void {

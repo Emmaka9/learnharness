@@ -13,8 +13,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import * as os from "node:os";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { gunzipSync } from "node:zlib";
 
 const APP = "ai.learnharness.android";
 const [apk, shots = "android-smoke"] = process.argv.slice(2);
@@ -480,6 +482,66 @@ try {
 		await until("the folder in the message", async () => (await page((field) => document.querySelector(field).innerHTML, composer)).includes("Notes"));
 		screenshot("folder");
 		assert.equal(inApp("cat files/home/Attachments/Notes/a.txt files/home/Attachments/Notes/deep/b.txt").replace(/\s+/g, " "), "one two");
+	});
+
+	// This computer plays a laptop: the same sync code, with a folder that adb
+	// carries to the phone and back as a cloud drive would.
+	if (!translated) await feature("a folder keeps the phone and another device in step", async () => {
+		const { createFolderSync } = await import("../src/server/folder-sync.ts");
+		const work = fs.mkdtempSync(path.join(os.tmpdir(), "lh-sync-")), drive = path.join(work, "LHSync"), data = path.join(work, "data");
+		fs.mkdirSync(path.join(data, "chats"), { recursive: true });
+		fs.mkdirSync(drive);
+		const laptop = createFolderSync({ dataDirectory: data, stateDirectory: path.join(work, "state"), deviceName: "laptop", appVersion: "0" });
+		const at = new Date().toISOString();
+		const session = { id: "chat_laptop", title: "From the laptop", createdAt: at, updatedAt: at, version: 2, messages: [{ role: "user", content: "Written on the laptop.", timestamp: Date.now() }] };
+		fs.writeFileSync(path.join(data, "chats/chat_laptop.json"), JSON.stringify(session));
+		await laptop.choose(drive);
+		shell("rm -rf /sdcard/Documents/LHSync && mkdir -p /sdcard/Documents");
+		adb("push", drive, "/sdcard/Documents/LHSync");
+
+		await page(() => document.querySelector('[aria-label="Open sidebar"]')?.click());
+		await until("the way to Settings", () => page(() => { const button = [...document.querySelectorAll('[data-lh-panel="sidebar"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "settings"); button?.click(); return !!button; }), 10);
+		await until("the settings", () => page(() => document.querySelectorAll('[data-testid="settings-nav"] button').length > 3), 20);
+		await page(() => [...document.querySelectorAll('[data-testid="settings-nav"] button')].find((entry) => entry.innerText.trim().toLowerCase() === "general").click());
+		await until("the sync row", () => page(() => { const button = document.querySelector('[data-testid="folder-sync-choose"]:not([disabled])'); button?.scrollIntoView({ block: "center" }); return !!button; }), 20);
+		await delay(500);
+		screenshot("sync-before");
+		await page(() => document.querySelector('[data-testid="folder-sync-choose"]').click());
+		await delay(3000);
+		for (let time = 0; time < 4 && !onScreen("LHSync"); time++) {
+			quiet(() => screenshot("sync-picker"));
+			if (onScreen("Documents")) await tap("Documents");
+			else { await page(() => 0).catch(() => {}); adb("shell", "input", "keyevent", "BACK"); }
+			await delay(2000);
+		}
+		await tap("LHSync");
+		await delay(1500);
+		await tap("Use this folder");
+		await tap("Allow");
+		await until("the laptop's session on the phone", () => page(async () => JSON.stringify(await (await fetch("/api/chats")).json()).includes("From the laptop")), 60);
+		await until("the folder in Settings", () => page(() => document.querySelector('[data-testid="row-folder-sync"]').innerText.includes("Also on: laptop")), 20);
+		screenshot("sync-after");
+
+		const mine = chat.split("/").at(-1);
+		const back = async () => { fs.rmSync(drive, { recursive: true }); adb("pull", "/sdcard/Documents/LHSync", drive); await laptop.sync(); return laptop.status(); };
+		assert.equal((await back()).state, "ok");
+		assert.ok(fs.existsSync(path.join(data, `chats/${mine}.json`)), "the phone's session must reach the laptop");
+		for (const name of fs.readdirSync(path.join(drive, "learnharness-sync/files"))) {
+			assert.ok(!gunzipSync(fs.readFileSync(path.join(drive, "learnharness-sync/files", name))).includes("synthetic-secret"), "no key may travel");
+		}
+
+		// The laptop goes on with its session. The phone replaces files it already has in the folder.
+		session.messages.push({ role: "user", content: "And some more.", timestamp: Date.now() });
+		fs.writeFileSync(path.join(data, "chats/chat_laptop.json"), JSON.stringify({ ...session, updatedAt: new Date().toISOString() }));
+		await laptop.sync();
+		adb("push", `${drive}/.`, "/sdcard/Documents/LHSync/");
+		await page(() => document.querySelector('[data-testid="folder-sync-now"]').click());
+		await until("the laptop's new message", () => JSON.parse(inApp("cat files/data/chats/chat_laptop.json")).messages.length === 2, 60);
+		adb("shell", "input", "keyevent", "BACK");
+		await until("Back to close Settings", () => page(() => !document.querySelector('[data-testid="settings-nav"]')), 15);
+		await delay(800);
+		if (await page(() => document.querySelector('[data-lh-panel="sidebar"]').getBoundingClientRect().width > 0)) { adb("shell", "input", "keyevent", "BACK"); await delay(500); }
+		await page(async () => { await fetch("/api/sync", { method: "POST", headers: { "content-type": "application/json" }, body: '{"action":"leave"}' }); });
 	});
 
 	await feature("a demo is tested in a hidden page and then shown", async () => {
